@@ -1,0 +1,472 @@
+// 진행자: 장면 고르기, 조건·대사 식 계산, 효과 적용, 임원 회의와 급한 보고 일정, 한 주의 흐름.
+// 장면 글은 data/*.js 에 있고, 여기는 그 자료를 읽어 돌리기만 한다. (조건 식은 new Function 으로 계산: 자료는 우리 파일)
+(function (G) {
+const C = G.CEO = G.CEO || {};
+const E = C.engine;
+const { ops, num, eok, clamp } = E;
+
+const NAMES = ['한결전자', '새봄가전', '다온리빙', '으뜸테크', '하늬전자', '보람가전', '이든리빙', '나래전자', '푸른살림', '해솔전자'];
+
+// ---------- 식 계산 ----------
+const cache = new Map();
+function compile(expr) {
+  let f = cache.get(expr);
+  if (!f) { f = new Function('V', 'with(V){return (' + expr + ');}'); cache.set(expr, f); }
+  return f;
+}
+function ev(expr, V) {
+  if (typeof expr === 'number' || typeof expr === 'boolean') return expr;
+  try { return compile(String(expr))(V); } catch (e) { throw new Error('식 오류 [' + expr + '] ' + e.message); }
+}
+function tpl(str, V) {
+  if (str === undefined || str === null) return '';
+  return String(str).replace(/\{([^{}]+)\}/g, (m, ex) => {
+    const x = ev(ex, V);
+    if (typeof x === 'number') return num(x);
+    return x === undefined || x === null ? '' : String(x);
+  });
+}
+
+function buildV(S) {
+  const b = S.bal, v = E.valuation(S);
+  const f = {};
+  for (const k of Object.keys(S.flags)) if (S.flags[k] > S.week) f[k] = true;
+  const last = S.hist.m[S.hist.m.length - 1];
+  const wi = S.week % 48;
+  const V = {
+    cash: b.cash / 100, ar: b.ar / 100, inv: b.inv / 100, ppe: b.ppe / 100, ap: b.ap / 100, debt: b.debt / 100,
+    equity: (b.capital + b.re + E.ni(S.per.q.pl)) / 100,
+    val: v.value / 100, stake: E.stake(S) * 100, runway: E.runway(S),
+    rev1: last ? last.rev / 100 : 150 / 12 * 4, ebit1: last ? last.ebit / 100 : 0,
+    util: S.lastUtil || 0.8, week: S.week, wk: (S.week % 4) + 1, mon: Math.floor(wi / 4) + 1, yr: Math.floor(S.week / 48) + 1,
+    mkt: S.market.phase, f, p: S.p, st: S.st, energy: S.st.energy, nprod: S.prod.length,
+    room: E.creditRoom(S) / 100, rate: E.rate(S) * 100, cap: S.cap,
+    myval: v.value / 100 * E.stake(S),
+    listOk: E.listing(S, v).ok,
+    n: num, rndCost: E.K.rndLv[clamp(S.p.rndLevel, 0, 3)] / 100,
+    dem: (pct) => E.priceDemandPct(S, pct),
+    adCost: E.adSpend(S) / 100,
+    min: Math.min, max: Math.max, round: Math.round,
+  };
+  // 재고가 몇 주치인가
+  const ed = S.prod.reduce((a, p) => a + S.ed[p.id] * p.slot, 0) || 1;
+  const stockSlots = S.prod.reduce((a, p) => a + p.units * p.slot, 0);
+  V.stockWk = stockSlots / ed;
+  V.fixedWk = E.weeklyFixed(S) / 100;
+  const L = E.listing(S, v); V.listN = L.items.filter((i) => i.ok).length; V.listMiss = L.items.filter((i) => !i.ok).map((i) => i.t).join(', ');
+  return V;
+}
+
+// ---------- 효과 ----------
+const LBL = {
+  'p.arDays': ['외상 기간', '일'], 'p.prodStance': ['생산 기조', ''], 'p.priceIdx': ['판매가', ''], 'p.adLevel': ['광고 단계', ''], 'p.rndLevel': ['연구개발 단계', ''],
+  'p.safetyWk': ['안전 재고', '주치'], 'p.staff': ['인력 규모', ''], 'p.conc': ['큰 거래처 쏠림', ''],
+  'st.brand': ['브랜드', ''], 'st.reach': ['판로', ''], 'st.tech': ['기술력', ''], 'st.morale': ['직원 사기', ''], 'st.energy': ['대표 체력', ''],
+  'st.bankTrust': ['은행 신뢰', ''], 'st.invTrust': ['투자자 신뢰', ''], 'st.custTrust': ['거래처 신뢰', ''], 'st.comp': ['경쟁 압력', ''],
+};
+const MODL = { demand: '판매', mat: '원자재값', proc: '가공비', prodCap: '생산 능력', price: '판매가', payroll: '인건비', arSlow: '외상 회수 속도', mfg: '공장 고정비', ad: '광고 효과 비용' };
+const FLAGL = { creditIns: '신용보험', ins: '제조물 보험', fxHedge: '환율 고정', matContract: '원자재 장기계약', retain: '핵심 인력 성과급', maint: '설비 정비 강화', fixedRate: '고정금리', certified: '안전 인증', intel: '경쟁사 정보', export: '해외 판로', listingPrep: '상장 준비팀', creditLine: '한도 약정' };
+
+function getPath(S, path) { const [a, k] = path.split('.'); return [S[a], k]; }
+const M = (x) => Math.round(x * 100);
+
+function applyFx(S, fx, V, shows) {
+  for (const f of fx || []) {
+    if (f.if !== undefined) { applyFx(S, ev(f.if, V) ? f.then : f.else, V, shows); continue; }
+    const val = (k) => ev(f[k], V);
+    switch (f.op) {
+      case 'borrow': ops.borrow(S, M(val('amt')), f.add); break;
+      case 'repay': ops.repay(S, M(val('amt'))); break;
+      case 'equity': ops.equity(S, M(val('amt')), val('pct')); break;
+      case 'options': ops.options(S, val('pct')); shows.push('스톡옵션 ' + num(val('pct')) + '% 발행'); break;
+      case 'buyback': ops.buyback(S, M(val('amt')), val('pct')); break;
+      case 'spend': ops.spend(S, M(val('amt')), f.to, f.key); break;
+      case 'gain': ops.gain(S, M(val('amt'))); break;
+      case 'capex': ops.capex(S, M(val('amt')), f.slots !== undefined ? val('slots') : 0); if (f.slots) shows.push('생산 능력 +' + num(val('slots')) + '칸'); break;
+      case 'wo': { const x = ops.writeoffAR(S, M(val('amt'))); if (x) shows.push('받을 돈 ' + eok(x) + ' 손실'); break; }
+      case 'wd': { const x = ops.writedownInv(S, M(val('amt'))); if (x) shows.push('재고 ' + eok(x) + ' 폐기'); break; }
+      case 'set': case 'add': case 'mul': {
+        const [o, k] = getPath(S, f.k); const old = o[k]; const x = val('v');
+        let nv = f.op === 'set' ? x : f.op === 'add' ? old + x : old * x;
+        if (f.min !== undefined) nv = Math.max(f.min, nv);
+        if (f.max !== undefined) nv = Math.min(f.max, nv);
+        o[k] = nv;
+        const l = LBL[f.k];
+        if (l && !f.quiet && nv !== old) {
+          if (f.k === 'p.priceIdx') shows.push('판매가 ' + (nv > old ? '+' : '') + num((nv / old - 1) * 100) + '%');
+          else if (f.k === 'p.prodStance') shows.push('생산 기조 ' + (nv < 1 ? '줄임' : nv > 1 ? '늘림' : '표준'));
+          else if (f.k === 'p.adLevel') shows.push('광고비 주 ' + eok(E.K.adLv[clamp(nv, 0, 4)], 1));
+          else if (f.k === 'p.rndLevel') shows.push('연구개발비 주 ' + eok(E.K.rndLv[clamp(nv, 0, 3)], 1));
+          else if (typeof nv === 'number' && Math.abs(nv) < 5 && f.k !== 'p.arDays' && f.k !== 'p.safetyWk') shows.push(l[0] + ' ' + (nv > old ? '▲' : '▼'));
+          else shows.push(l[0] + ' ' + num(old) + ' → ' + num(nv) + l[1]);
+        }
+        break;
+      }
+      case 'mod': {
+        const w = f.weeks === undefined ? 8 : f.weeks;
+        const mul = val('mul');
+        S.mods.push({ k: f.k, prod: f.prod, mul, until: w === 0 ? 1e9 : S.week + w });
+        if (!f.quiet) shows.push((MODL[f.k] || f.k) + ' ' + (mul >= 1 ? '+' : '') + num((mul - 1) * 100) + '%' + (w === 0 ? '' : ' (' + w + '주)'));
+        break;
+      }
+      case 'flag': { const w = f.weeks === undefined ? 0 : f.weeks; S.flags[f.k] = w === 0 ? 1e9 : S.week + w; if (FLAGL[f.k] && !f.quiet) shows.push(FLAGL[f.k] + (w ? ' ' + w + '주' : '')); break; }
+      case 'unflag': delete S.flags[f.k]; break;
+      case 'rate': if (!E.flagOn(S, 'fixedRate')) { S.p.rateAdj += val('d'); shows.push('금리 ' + (val('d') >= 0 ? '+' : '') + num(val('d') * 100) + '%p'); } break;
+      case 'market': S.market = { phase: f.phase, since: S.week }; shows.push('시장 ' + E.K.phaseName[f.phase]); break;
+      case 'product': {
+        if (!S.prod.some((p) => p.id === f.id)) {
+          const p = E.clone(E.PRODUCTS[f.id]); p.units = 0; p.val = 0; p.tech = 1; p.base = Math.round(p.base * 0.7);
+          S.prod.push(p); S.ed[p.id] = p.base * S.st.reach * S.st.brand;
+          shows.push('신제품 ' + p.name + ' 출시');
+        }
+        break;
+      }
+      case 'chance': { const p = clamp(val('p'), 0, 1); applyFx(S, E.rnd(S) < p ? f.yes : f.no, V, shows); break; }
+      case 'note': S.notes.push(tpl(f.t, V)); break;
+      default: throw new Error('모르는 효과 ' + f.op);
+    }
+  }
+}
+
+// ---------- 장면 찾기·그리기 ----------
+const D = C.director = {};
+const DATA = () => C.data;
+
+function placeOf(id) { return DATA().places.find((p) => p.id === id); }
+function sceneDef(step) {
+  const d = DATA();
+  if (step.kind === 'place') { const pl = placeOf(step.place); return pl.scenes.find((s) => s.id === step.id) || pl.idle; }
+  if (step.kind === 'decision') return d.decisions.find((s) => s.id === step.id);
+  if (step.kind === 'event') return d.events.find((e) => e.id === step.id).scene;
+  if (step.kind === 'forecast') return step.def;
+  throw new Error('모르는 장면 종류');
+}
+
+function eligible(S, list, V, cool) {
+  return list.filter((s) => {
+    if (s.cond && !ev(s.cond, V)) return false;
+    const last = S.lastScene[s.id];
+    if (last !== undefined && S.week - last < (s.cool || cool)) return false;
+    return true;
+  });
+}
+function wpick(S, list, V, wf) {
+  const ws = list.map((s) => Math.max(0, +ev(wf(s), V) || 0));
+  let t = ws.reduce((a, b) => a + b, 0);
+  if (t <= 0) return list[Math.floor(E.rnd(S) * list.length)];
+  let r = E.rnd(S) * t;
+  for (let i = 0; i < list.length; i++) { r -= ws[i]; if (r <= 0) return list[i]; }
+  return list[list.length - 1];
+}
+
+function pickPlaceScene(S, placeId) {
+  const pl = placeOf(placeId), V = buildV(S);
+  let list = eligible(S, pl.scenes, V, 20);
+  const lastHere = S.lastPlace && S.lastPlace[placeId];
+  if (list.length > 1 && lastHere) list = list.filter((s) => s.id !== lastHere);
+  if (!list.length) {
+    // 쿨다운에 다 걸리면: 조건만 맞는 것 중 가장 오래된 것
+    const ok = pl.scenes.filter((s) => !s.cond || ev(s.cond, V)).sort((a, b) => (S.lastScene[a.id] || -99) - (S.lastScene[b.id] || -99));
+    if (ok.length) return ok[0];
+    return pl.idle;
+  }
+  const pri = Math.max(...list.map((s) => s.pri || 0));
+  if (pri > 0) list = list.filter((s) => (s.pri || 0) === pri);
+  return wpick(S, list, V, (s) => s.w === undefined ? 1 : s.w);
+}
+
+function renderLines(lines, V) {
+  const out = [];
+  for (const l of lines || []) {
+    if (typeof l === 'string') out.push(tpl(l, V));
+    else if (!l.if || ev(l.if, V)) out.push(tpl(l.t, V));
+  }
+  return out;
+}
+
+function energyPenalty(S) { return S.st.energy < 25 ? 0.10 : 0; }
+
+function render(S, step) {
+  const def = sceneDef(step);
+  const V0 = buildV(S);
+  const V = Object.assign({}, V0);
+  if (def.vars) for (const k of Object.keys(def.vars)) V[k] = ev(def.vars[k], V);
+  if (step.kind === 'forecast') return renderForecast(S, step, V);
+  const pen = energyPenalty(S);
+  const choices = def.choices.map((c, i) => {
+    const shown = !c.show || ev(c.show, V);
+    const enabled = !c.c || ev(c.c, V);
+    let sub = tpl(c.s || '', V);
+    if (c.p !== undefined) {
+      const p = clamp(ev(c.p, V) - pen, 0, 1);
+      sub = (sub ? sub + ' · ' : '') + (c.pl || '성사 확률') + ' ' + Math.round(p * 100) + '%' + (pen ? ' (체력 저하 −10%p)' : '');
+    }
+    return { i, t: tpl(c.t, V), s: sub, enabled, why: enabled ? '' : tpl(c.why || '조건이 맞지 않습니다', V), shown };
+  }).filter((c) => c.shown);
+  const who = def.who || ['비서실', '👩‍💻'];
+  return { kind: step.kind, id: def.id || step.id, place: step.place, label: step.label || def.label, bg: def.bg || (step.kind === 'place' ? placeOf(step.place).bg : '🏢'), who: { name: tpl(who[0], V), emoji: who[1] }, text: renderLines(def.lines, V).join(' '), choices, warn: pen ? '체력이 바닥에 가깝습니다. 확률이 −10%p 깎입니다. 쉬는 것도 방법입니다.' : '' };
+}
+
+function renderForecast(S, step, V) {
+  const def = step.def;
+  const choices = def.choices.map((c, i) => ({ i, t: c.t, s: c.s || '', enabled: true, why: '' }));
+  return { kind: 'forecast', id: 'forecast', label: '다음 달 점검', bg: '🗓️', who: { name: '재무이사', emoji: '👩‍💼' }, text: def.text, choices, warn: '' };
+}
+
+// ---------- 선택 처리 ----------
+D.choose = function (S, idx) {
+  const fl = S.flow; if (fl.k !== 'scene') return null;
+  const step = fl.step, def = sceneDef(step);
+  const V0 = buildV(S); const V = Object.assign({}, V0);
+  if (def.vars && step.kind !== 'forecast') for (const k of Object.keys(def.vars)) V[k] = ev(def.vars[k], V);
+  const ch = def.choices[idx];
+  if (!ch) throw new Error('없는 선택');
+  if (ch.c && !ev(ch.c, V)) return null;
+  const before = E.snapshot(S);
+  const b0 = { stake: E.stake(S), cash: S.bal.cash };
+  let out, p = null, rolled = null;
+  if (step.kind === 'forecast') { out = { r: ch.r, fx: ch.fx }; }
+  else if (ch.p !== undefined) {
+    p = clamp(ev(ch.p, V) - energyPenalty(S), 0, 1);
+    rolled = E.rnd(S) < p;
+    out = rolled ? ch.y : ch.n;
+  } else out = ch;
+  const shows = [];
+  applyFx(S, out.fx || [], V, shows);
+  const after = E.snapshot(S);
+  // 장면 기록
+  S.lastScene[def.id || step.id] = S.week; S.lastScene[step.id] = S.week;
+  if (step.kind === 'place') { S.lastPlace = S.lastPlace || {}; S.lastPlace[step.place] = step.id; }
+  if (step.kind === 'event') { S.lastEv[step.id] = S.week; const e = DATA().events.find((x) => x.id === step.id); if (e.bad) { S.badStreak++; S.badAt = S.week; } else S.badStreak = 0; }
+  S.counters.scenes++;
+  const text = tpl(out.r || '', V);
+  const reply = out.reply ? tpl(out.reply, V) : '';
+  const changes = [];
+  const dc = (S.bal.cash - b0.cash) / 100;
+  if (Math.abs(dc) >= 0.05) changes.push({ t: '현금', v: (dc > 0 ? '+' : '') + num(dc) + '억', bad: dc < 0 });
+  const ds = (E.stake(S) - b0.stake) * 100;
+  if (Math.abs(ds) >= 0.05) changes.push({ t: '내 지분', v: (ds > 0 ? '+' : '') + num(ds) + '%p → ' + num(E.stake(S) * 100) + '%', bad: ds < 0 });
+  const dv = (after.value - before.value) / 100;
+  if (Math.abs(dv) >= 1) changes.push({ t: '회사 가치', v: (dv > 0 ? '+' : '') + num(dv) + '억', bad: dv < 0 });
+  for (const s of shows) changes.push({ t: s, v: '', bad: /−|손실|폐기|▼|악화/.test(s) });
+  const title = step.kind === 'event' ? '급한 보고' : step.kind === 'forecast' ? '대비' : (step.label || def.label || '');
+  const res = { text, reply, changes, bad: !!out.bad, p: p === null ? null : Math.round(p * 100), rolled, choice: tpl(ch.t, V), title };
+  S.mlog.push({ title: res.title + (step.kind === 'place' ? '' : ''), what: tpl(ch.t, V), text: summarize(res, text), bad: res.bad });
+  S.flow = { k: 'result', res, q: fl.q };
+  return res;
+};
+function summarize(res, text) {
+  const parts = res.changes.filter((c) => c.t === '현금' || c.t === '내 지분').map((c) => c.t + ' ' + c.v.split(' →')[0]);
+  const sh = res.changes.filter((c) => !['현금', '내 지분', '회사 가치'].includes(c.t)).map((c) => c.t + (c.v ? ' ' + c.v : '')).slice(0, 2);
+  const s = parts.concat(sh).join(' · ');
+  return s || (text || '').slice(0, 24);
+}
+
+// ---------- 임원 회의 ----------
+function monthReport(S) {
+  const V = buildV(S);
+  const m = S.hist.m[S.hist.m.length - 1];
+  const lines = [], table = [];
+  if (!m) {
+    lines.push('대표님, 취임 첫 임원 회의입니다. 회사 상태부터 말씀드리겠습니다.');
+    lines.push(`현금 ${num(V.cash)}억, 빌린 돈 ${num(V.debt)}억, 받을 돈 ${num(V.ar)}억입니다. 이대로면 한 달 고정 지출 ${num(V.fixedWk * 4)}억 기준 ${num(V.runway)}개월은 버팁니다.`);
+    return { lines, table, title: '첫 임원 회의' };
+  }
+  const prev = m.prev;
+  const rg = prev && prev.rev ? (m.rev / prev.rev - 1) * 100 : null;
+  lines.push(`${m.label.split(' ')[1]} 보고입니다. 매출 ${eok(m.rev)}${rg === null ? '' : '(전월 대비 ' + (rg >= 0 ? '+' : '') + num(rg) + '%)'}, 영업이익 ${eok(m.ebit)}입니다.`);
+  const dc = m.dCash / 100;
+  const notable = [];
+  if (m.dAr > 200) notable.push(`외상이 ${eok(m.dAr)} 늘어 현금이 묶였습니다`);
+  else if (m.dAr < -200) notable.push(`외상을 ${eok(-m.dAr)} 거둬들였습니다`);
+  if (m.dInv > 200) notable.push(`재고가 ${eok(m.dInv)} 늘었습니다`);
+  else if (m.dInv < -200) notable.push(`재고를 ${eok(-m.dInv)} 줄였습니다`);
+  if (m.dAp < -200) notable.push(`매입 대금을 ${eok(-m.dAp)} 더 갚았습니다`);
+  const miss = Object.values(m.missed).reduce((a, b) => a + b, 0), sold = Object.values(m.sold).reduce((a, b) => a + b, 0);
+  if (sold > 0 && miss / (sold + miss) > 0.05) notable.push(`물량이 모자라 주문의 ${num(miss / (sold + miss) * 100)}%를 놓쳤습니다`);
+  if (m.d.baddebt) notable.push(`거래처 부도로 ${eok(m.d.baddebt)} 손실을 반영했습니다`);
+  if (m.d.invloss) notable.push(`재고 평가손실 ${eok(m.d.invloss)}`);
+  lines.push(`현금은 ${eok(m.cash0)}에서 ${eok(m.cash1)}으로 ${dc >= 0 ? '늘었' : '줄었'}습니다(${dc >= 0 ? '+' : ''}${num(dc)}억).${notable.length ? ' ' + notable.slice(0, 2).join(', ') + '.' : ''}`);
+  if (V.runway < 3) lines.push('버틸 수 있는 달이 석 달이 안 됩니다. 자금 계획이 급합니다.');
+  else if (V.util > 0.92) lines.push('공장이 거의 다 찼습니다. 주문이 늘면 놓칠 수 있습니다.');
+  table.push(['매출', eok(m.rev), rg === null ? '' : (rg >= 0 ? '+' : '') + num(rg) + '%', rg !== null && rg < 0]);
+  table.push(['영업이익', eok(m.ebit), prev ? (m.ebit - prev.ebit >= 0 ? '+' : '') + eok(m.ebit - prev.ebit) : '', prev && m.ebit < prev.ebit]);
+  table.push(['현금 변화', (dc >= 0 ? '+' : '') + num(dc) + '억', '현재 ' + eok(S.bal.cash), dc < 0]);
+  return { lines, table, title: m.label + ' 보고', notable };
+}
+
+const hazard = (S, e, V) => {
+  let h = +ev(e.h, V);
+  if (e.bad) h *= [1, 0.6, 0.3][Math.min(S.badStreak, 2)] * (S.week - S.badAt < 6 ? 0.5 : 1);
+  return clamp(h, 0, 0.6);
+};
+
+function buildForecast(S) {
+  const V = buildV(S), d = DATA();
+  const intel = E.flagOn(S, 'intel');
+  const mStart = Math.floor(S.week / 4) * 4;
+  const next0 = mStart + 4; // 다음 달 1주(회의)
+  S.sched = S.sched.filter((x) => x.week >= S.week);
+  const have = new Set(S.sched.map((x) => x.week));
+  const cands = [];
+  for (const e of d.events) {
+    if (!e.major) continue;
+    if (e.cond && !ev(e.cond, V)) continue;
+    if (S.lastEv[e.id] !== undefined && S.week - S.lastEv[e.id] < (e.cool || 20)) continue;
+    if (S.sched.some((x) => x.id === e.id)) continue;
+    const p = hazard(S, e, V);
+    const hit = E.rnd(S) < p;
+    cands.push({ e, p, hit });
+  }
+  let n = 0; const sched = [];
+  for (const c of cands.filter((c) => c.hit).sort((a, b) => b.p - a.p)) {
+    if (n >= 2) { c.hit = false; continue; }
+    const free = [1, 2, 3].map((o) => next0 + o).filter((w) => !have.has(w));
+    if (!free.length) { c.hit = false; continue; }
+    const w = free[Math.floor(E.rnd(S) * free.length)];
+    have.add(w); S.sched.push({ id: c.e.id, week: w }); sched.push(c); n++;
+  }
+  // 알려 줄 것: 확률이 큰 순
+  let list = cands.filter((c) => c.p >= 0.05).sort((a, b) => b.p - a.p).slice(0, intel ? 4 : 3);
+  const items = list.map((c) => {
+    let pp = c.p;
+    if (intel) pp = c.hit ? 0.7 : Math.min(c.p, 0.05);
+    return { id: c.e.id, name: c.e.fore, bad: !!c.e.bad, p: pp, intel, e: c.e };
+  });
+  return items;
+}
+
+function forecastStep(S, items) {
+  const intel = E.flagOn(S, 'intel');
+  const V = buildV(S);
+  let text = '다음 달 점검입니다. ' + items.map((it) => `${it.name}(${Math.round(it.p * 100)}%)`).join(', ') + '.' + (intel ? ' 경쟁사 조사 덕에 예측이 좁혀졌습니다.' : '') + ' 대비하시겠습니까?';
+  const choices = [];
+  const seen = new Set();
+  for (const it of items) {
+    for (const pr of (it.e.prep || [])) {
+      if (pr.cond && !ev(pr.cond, V)) continue;
+      if (seen.has(pr.id)) continue; seen.add(pr.id);
+      choices.push({ t: tpl(pr.t, V), s: tpl(pr.s || '', V), r: tpl(pr.r || '', V), fx: pr.fx });
+      if (choices.length >= 3) break;
+    }
+    if (choices.length >= 3) break;
+  }
+  choices.push({ t: '지켜본다', s: '대비 없이 간다', r: '대비 없이 가기로 했습니다.', fx: [] });
+  return { t: 'scene', kind: 'forecast', id: 'forecast', label: '다음 달 점검', def: { text, choices } };
+}
+
+function pickDecisions(S, n) {
+  const V = buildV(S), d = DATA();
+  let list = eligible(S, d.decisions, V, 10);
+  const out = [];
+  for (let i = 0; i < n && list.length; i++) {
+    const s = wpick(S, list, V, (x) => x.w === undefined ? 1 : x.w);
+    out.push(s); list = list.filter((x) => x !== s);
+  }
+  return out;
+}
+
+// ---------- 급한 보고(일정에 없던 일) ----------
+function minorEvent(S) {
+  const V = buildV(S), d = DATA();
+  const list = d.events.filter((e) => !e.major && !e.special && (!e.cond || ev(e.cond, V)) && !(S.lastEv[e.id] !== undefined && S.week - S.lastEv[e.id] < (e.cool || 24)));
+  if (!list.length) return null;
+  return wpick(S, list, V, (e) => e.w === undefined ? 1 : e.w);
+}
+
+// ---------- 흐름 ----------
+D.start = function (S) { D.startWeek(S); return S; };
+
+D.startWeek = function (S) {
+  if (S.over) { S.flow = { k: 'over' }; return; }
+  const w = S.week;
+  if (S.st.energy <= 0) {
+    S.flow = { k: 'run', q: [{ t: 'scene', kind: 'event', id: 'burnout', label: '쓰러짐' }, { t: 'endWeek' }] };
+    return D.pop(S);
+  }
+  if (w % 4 === 0) {
+    const q = [{ t: 'report' }];
+    const items = buildForecast(S);
+    if (items.length) q.push(forecastStep(S, items));
+    for (const dd of pickDecisions(S, 2)) q.push({ t: 'scene', kind: 'decision', id: dd.id, label: '임원 회의 · ' + dd.label });
+    q.push({ t: 'endWeek' });
+    S.flow = { k: 'run', q };
+    D.pop(S);
+  } else {
+    S.flow = { k: 'hq' };
+  }
+};
+
+D.chooseTile = function (S, placeId) {
+  if (S.flow.k !== 'hq') return;
+  const pl = placeOf(placeId);
+  const sc = pickPlaceScene(S, placeId);
+  const q = [];
+  S.st.energy = clamp(S.st.energy - (placeId === 'rest' ? 0 : 5), 0, 100);
+  q.push({ t: 'scene', kind: 'place', place: placeId, id: sc.id, label: pl.name });
+  // 이번 주에 잡힌 급한 보고
+  for (const x of S.sched.filter((x) => x.week === S.week)) {
+    const e = DATA().events.find((e) => e.id === x.id);
+    if (!e.cond || ev(e.cond, buildV(S))) q.push({ t: 'scene', kind: 'event', id: x.id, label: '급한 보고' });
+  }
+  S.sched = S.sched.filter((x) => x.week !== S.week);
+  if (!q.some((s) => s.kind === 'event') && E.rnd(S) < 0.06) {
+    const e = minorEvent(S);
+    if (e) q.push({ t: 'scene', kind: 'event', id: e.id, label: '급한 보고' });
+  }
+  q.push({ t: 'endWeek' });
+  S.flow = { k: 'run', q };
+  D.pop(S);
+};
+
+D.pop = function (S) {
+  for (let guard = 0; guard < 50; guard++) {
+    if (S.over && S.flow.k !== 'over') { S.flow = { k: 'over' }; return; }
+    const q = S.flow.q || [];
+    const step = q.shift();
+    if (!step) { D.startWeek(S); return; }
+    if (step.t === 'scene') { S.flow = { k: 'scene', step, q }; return; }
+    if (step.t === 'report') { S.flow = { k: 'report', rep: monthReport(S), q }; return; }
+    if (step.t === 'month') { S.flow = { k: 'month', view: S.monthView, q }; return; }
+    if (step.t === 'quarter') { S.flow = { k: 'quarter', rpt: S.rpt[S.rpt.length - 1], q }; return; }
+    if (step.t === 'endWeek') {
+      const info = E.advanceWeek(S);
+      S.lastInfo = info;
+      const extra = [];
+      if (info.month) {
+        const m = info.month;
+        S.monthView = { label: m.label, log: S.mlog.slice(), cash0: m.cash0, cash1: m.cash1, rev: m.rev, ebit: m.ebit, rec: m };
+        S.mlog = [];
+        extra.push({ t: 'month' });
+      }
+      if (info.quarter) { extra.push({ t: 'quarter' }); S.peak = Math.max(S.peak || 0, info.quarter.val.value); }
+      S.flow = { k: 'run', q: extra.concat(q) };
+      continue;
+    }
+  }
+};
+
+D.next = function (S) { // 결과·보고·월 정리·성적표 화면에서 '다음'
+  const k = S.flow.k;
+  if (k === 'result' || k === 'report' || k === 'month' || k === 'quarter') {
+    S.flow = { k: 'run', q: S.flow.q };
+    D.pop(S);
+  }
+};
+
+D.newCompany = function (S) {
+  const h = S.history.slice();
+  const last = S.hist.q[S.hist.q.length - 1];
+  h.push({ n: S.co.n, name: S.co.name, weeks: S.week, kind: S.over ? S.over.kind : 'end', text: S.over ? S.over.text : '', quarters: S.hist.q.length, peak: S.peak || 0, final: last ? last.val : 0, stake: Math.round(E.stake(S) * 100) });
+  const seed = (S.seed * 1664525 + 1013904223 + S.rng) >>> 0;
+  const N = E.newGame(seed, { n: S.co.n + 1, name: NAMES[S.co.n % NAMES.length], history: h });
+  D.start(N);
+  return N;
+};
+
+// 시작·불러오기 보정
+D.begin = function (S) { if (!S.flow || S.flow.k === 'start') D.start(S); return S; };
+
+C.director.api = { ev, tpl, buildV, render, applyFx, sceneDef, placeOf, pickPlaceScene, monthReport, hazard, NAMES, eligible };
+if (typeof module !== 'undefined') module.exports = C.director;
+})(typeof window !== 'undefined' ? window : globalThis);

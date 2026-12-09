@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>사장의 시간</title>
+<link rel="stylesheet" href="style.css">
+</head><body>
+<div id="app">
+  <div class="top"><span class="q" id="dq"></span><span class="d" id="dd"></span></div>
+  <div class="weeks" id="weeks"><i></i><i></i><i></i><i></i></div>
+  <div class="g">
+    <div class="c" id="m-cash"><div class="k">현금</div><div class="v"><span class="n"></span><small></small></div></div>
+    <div class="c" id="m-stake"><div class="k">내 지분</div><div class="v"><span class="n"></span><small></small></div></div>
+    <div class="c" id="m-val"><div class="k">회사 가치</div><div class="v"><span class="n"></span><small></small></div></div>
+    <div class="c" id="m-run"><div class="k">버틸 수 있는 달</div><div class="v"><span class="n"></span><small></small></div></div>
+  </div>
+  <div class="goal" data-act="goal"><span class="mk">목표 상장 → 1조</span><div class="bar"><b id="goalbar"></b></div><span class="mk" id="goaltxt"></span></div>
+  <main id="main"></main>
+</div>
+<div class="nav">
+  <button data-act="ledger"><b>📒</b>장부</button>
+  <button data-act="goal"><b>🎯</b>목표</button>
+  <button data-act="history"><b>📜</b>연혁</button>
+  <button data-act="savemenu"><b>💾</b>저장</button>
+</div>
+<div class="ov" id="ov"><div class="in" id="ovin"></div></div>
+<script src="js/engine.js"></script>
+<script src="js/director.js"></script>
+<script src="data/places.js"></script>
+<script src="data/meeting.js"></script>
+<script src="data/events.js"></script>
+<script src="js/ui.js"></script>
+</body></html>
