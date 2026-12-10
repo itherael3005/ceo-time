@@ -42,7 +42,7 @@ function meters() {
   $('m-val').querySelector('.k').textContent = S.pub ? '시가총액' : '회사 가치';
   setCell('m-run', run >= 12 ? '12+' : run.toFixed(1), '달', run < 3);
   const L = E.listing(S, v); const n = L.items.filter((x) => x.ok).length;
-  const goal = S.pub ? (cap < 1000000 ? 1000000 : 5000000) : E.K.list.val;
+  const goal = S.pub ? E.goalVal(S, cap < E.goalVal(S, 1000000) ? 1000000 : 5000000) : E.listVal(S);
   $('goalbar').style.width = Math.min(100, cap / goal * 100) + '%';
   $('goalmk').textContent = S.pub ? '상장사 · 목표 시총 ' + eok(goal) : '목표 ' + eok(goal) + ' → 상장';
   $('goaltxt').textContent = S.pub ? '주가 ' + C.corp.won(S.pub.px) : S.ipo ? '상장 ' + (S.ipo.step + 1) + '/5' : C.corp.canStart(S) ? '상장 가능' : '요건 ' + n + '/6';
@@ -78,7 +78,7 @@ function ipoTile() {
   const on = C.corp.tileOn(S);
   if (!on && !S.ipo) return '';
   const st = S.ipo ? S.ipo.step : 0, nm = C.corp.STEPN[st];
-  const sub = on ? (S.ipo ? (st + 1) + '/5 · ' + nm : eok(E.K.list.val) + ' + 요건 6개 충족 · 5단계 절차') : '다음 단계(' + nm + ')까지 ' + (S.ipo.wait - S.week) + '주';
+  const sub = on ? (S.ipo ? (st + 1) + '/5 · ' + nm : eok(E.listVal(S)) + ' + 요건 6개 충족 · 5단계 절차') : '다음 단계(' + nm + ')까지 ' + (S.ipo.wait - S.week) + '주';
   return `<button class="tile wide ipo" data-act="tile" data-id="ipo"${on ? '' : ' disabled'}><div class="e">🔔</div><div><div class="n">상장 추진</div><small>${esc(sub)}</small></div></button>`;
 }
 // ---------- '우리 회사' 한눈 보기: 쌓이는 상태(라인·직원·제품·거래처·기술)와 지난주보다 늘어난 것 ----------
@@ -116,10 +116,18 @@ function tileStatus(id) {
     default: return null;
   }
 }
-function hqView() {  const V = A.buildV(S);
+// 물가·원자재 한 줄: 지금 사면 비싼지, 기다리면 싸질지 판단 거리
+function idxLine() {
+  const I = S.idx || { cpi: 1, mat: 1, inf: 0.025 }, c = (E.cpi(S) - 1) * 100, mr = (E.matEff(S) / E.cpi(S) - 1) * 100;
+  const m = Math.abs(mr) < 5 ? '보통' : (mr > 0 ? '비쌈 ▲' : '쌈 ▼') + num(Math.abs(mr)) + '%';
+  return `<div class="idxl"><span>물가 ${c >= 0 ? '+' : ''}${num(c)}% <small>(올해 ${num(I.inf * 100)}%씩)</small></span><span class="${mr >= 5 ? 'dn' : mr <= -5 ? 'up' : ''}">원자재 ${m}${I.lock ? ' · 계약으로 묶임' : ''}</span></div>` + (E.cpi(S) > 1.005 ? `<div class="idxn">${S.pub ? '시총 목표' : '상장 문턱'} ${eok(S.pub ? E.goalVal(S, 1000000) : E.listVal(S))} — 처음 ${S.pub ? '1조' : eok(E.K.list.val)}에 물가 ${num(c)}%를 얹은 금액입니다</div>` : '');
+}
+function hqView() {
+  const V = A.buildV(S);
   const notes = S.notes.splice(0, S.notes.length);
   let h = '<div class="hqh"><span>이번 주 갈 곳을 고르세요</span><span>시장 ' + E.K.phaseName[S.market.phase] + '</span></div>';
   if (notes.length) h += notes.map((n) => `<div class="memo">비서실 메모 · ${esc(n)}</div>`).join('');
+  h += idxLine();
   h += lookCard();
   h += ipoTile();
   h += '<div class="tiles">';
@@ -200,6 +208,7 @@ function reportHTML(r, withNext) {
   const pl = r.pl;  h += `<div class="panel"><h4>분기 손익</h4><table class="t"><tr><th></th><th>이번 분기</th><th>지난 분기</th></tr>${tableRows([
     ['매출', eok(pl.rev), eok(r.prev.rev)],
     ['매출원가', '-' + eok(pl.cogs), ''],
+    ['원가율', pl.rev ? num(pl.cogs / pl.rev * 100) + '%' : '-', r.prev.cogsR ? num(r.prev.cogsR * 100) + '%' : ''],
     ['매출총이익', eok(pl.gp), ''],
     ['판매관리비', '-' + eok(pl.sga), ''],
     S2('영업이익', eok(pl.ebit), eok(r.prev.ebit)),
@@ -228,7 +237,7 @@ function reportHTML(r, withNext) {
     S2('현금 변화', eok(cf.dCash))])}</table>
 <div style="font-size:11px;color:#9FD9C5;margin-top:5px">${cf.cfo + cf.cfi + cf.cff === cf.dCash && dir + d.capex + d.debt + d.equity === cf.dCash ? '✓ 두 방식의 현금 변화가 같습니다' : '✗ 불일치'}</div></div>`;
   const L = r.listing;
-  h += `<div class="panel"><h4>상장 요건 (게임 값) ${L.items.filter((x) => x.ok).length}/6</h4><div class="chk">${L.items.map((x) => `<span class="${x.ok ? 'ok' : 'no'}">${x.ok ? '✓' : '✗'}</span> ${esc(x.t)} · ${esc(x.now)}`).join('<br>')}</div>${S.pub ? '<div class="memo" style="margin-top:8px">상장사입니다.</div>' : L.ok && L.capOk ? '<div class="memo" style="margin-top:8px">요건과 회사 가치 문턱을 모두 넘었습니다. 본부에서 \'상장 추진\'을 고르세요.</div>' : L.ok ? '<div class="memo" style="margin-top:8px">요건은 갖췄습니다. 회사 가치 ${eok(E.K.list.val)}을 넘기면 상장을 추진할 수 있습니다.</div>' : ''}</div>`;
+  h += `<div class="panel"><h4>상장 요건 (게임 값) ${L.items.filter((x) => x.ok).length}/6</h4><div class="chk">${L.items.map((x) => `<span class="${x.ok ? 'ok' : 'no'}">${x.ok ? '✓' : '✗'}</span> ${esc(x.t)} · ${esc(x.now)}`).join('<br>')}</div>${S.pub ? '<div class="memo" style="margin-top:8px">상장사입니다.</div>' : L.ok && L.capOk ? '<div class="memo" style="margin-top:8px">요건과 회사 가치 문턱을 모두 넘었습니다. 본부에서 \'상장 추진\'을 고르세요.</div>' : L.ok ? '<div class="memo" style="margin-top:8px">요건은 갖췄습니다. 회사 가치 ${eok(E.listVal(S))}을 넘기면 상장을 추진할 수 있습니다.</div>' : ''}</div>`;
   if (r.mcap) h += `<div class="panel"><h4>주가</h4><table class="t"><tr><td>시가총액</td><td>${eok(r.mcap)}</td></tr><tr><td>적정가 기준 회사 가치</td><td>${eok(r.val.value)}</td></tr></table></div>`;
   return h + (withNext ? nextBtn('다음 분기로') : '');
 }
@@ -239,7 +248,7 @@ function startView() {
 <p style="margin:10px 0 4px">회사 이름을 지어 주세요.</p>
 <input id="coname" maxlength="12" value="${esc(S.co.name)}" style="width:100%;box-sizing:border-box;font-size:18px;padding:10px 12px;border-radius:8px;border:1px solid #4A6072;background:#263746;color:#fff">
 <p>소형 가전을 만들어 파는 비상장 회사의 대표입니다. 회사 가치는 약 1,000억, 내 지분은 56%입니다.</p>
-<p><b>목표</b>: 회사 가치 ${eok(E.K.list.val)}을 넘기고 상장하기. 그다음은 시가총액 1조.</p>
+<p><b>목표</b>: 회사 가치 ${eok(E.listVal(S))}을 넘기고 상장하기. 그다음은 시가총액 1조.</p>
 <p>시간은 주 단위로 흐릅니다. 매달 1주차는 임원 회의, 나머지 3주는 갈 곳을 직접 고릅니다. 가끔 급한 보고가 끼어들고, 앞서 고른 일이 몇 주 뒤 돌아오기도 합니다.</p>
 <p>많이 팔수록 재고와 외상에 돈이 묶여, 흑자여도 현금이 마를 수 있습니다. 해마다 첫 달에 이사회가 대표 재신임을 표결합니다. 투자를 받아 지분이 줄면 내 쪽 이사도 줄어듭니다.</p>
 <p style="color:#A9B6C0;font-size:12px">저장은 자동입니다. 되돌리기는 없습니다. 상장·매각·해임·파산 어느 쪽으로 끝나도 연혁에 남고 새 회사로 이어 갑니다.</p></div>${nextBtn('취임하기')}`;
@@ -277,10 +286,10 @@ function ovLedger() {
 }
 function ovGoal() {
   const v = E.valuation(S), L = E.listing(S, v);
-  let h = `<div class="h3">목표</div><div class="sub">회사 가치 ${eok(E.K.list.val)} → 상장 → 시가총액 1조</div>`;
+  let h = `<div class="h3">목표</div><div class="sub">회사 가치 ${eok(E.listVal(S))} → 상장 → 시가총액 1조</div>`;
   h += `<div class="panel"><h4>상장 요건 (게임 값) ${L.items.filter((x) => x.ok).length}/6</h4><div class="chk">${L.items.map((x) => `<span class="${x.ok ? 'ok' : 'no'}">${x.ok ? '✓' : '✗'}</span> ${esc(x.t)}<br><span style="color:#A9B6C0;margin-left:18px">지금 ${esc(x.now)}</span>`).join('<br>')}</div></div>`;
-  h += `<div class="panel"><h4>회사 가치</h4><div class="formula">지금 ${eok(v.value)} · 상장 문턱 ${eok(E.K.list.val)}까지 ${num(Math.min(100, v.value / E.K.list.val * 100))}%<br>회사 가치 = 영업가치(이익 또는 매출 × 배수) + 현금 − 빌린 돈<br>영업가치는 분기마다, 현금과 빌린 돈은 매주 바뀝니다.</div></div>`;
-  h += `<div class="panel"><h4>상장 절차</h4><div class="formula">회사 가치 ${eok(E.K.list.val)} + 요건 6개 → 본부에 '상장 추진'이 열림<br>주관사 고르기 → 예비심사 → 수요예측 → 공모가 결정 → 상장일. 단계마다 한 주씩 씁니다.<br>상장 뒤에는 주가가 매주 움직이고, 해마다 주주총회에서 재선임 표결을 합니다.</div></div>`;
+  h += `<div class="panel"><h4>회사 가치</h4><div class="formula">지금 ${eok(v.value)} · 상장 문턱 ${eok(E.listVal(S))}까지 ${num(Math.min(100, v.value / E.listVal(S) * 100))}%<br>문턱은 물가를 따라 오릅니다: 처음 ${eok(E.K.list.val)} → 지금 ${eok(E.listVal(S))}(물가 ${num((E.cpi(S) - 1) * 100)}%). 물가만 올라서 저절로 넘는 일이 없게 했습니다.<br>회사 가치 = 영업가치(이익 또는 매출 × 배수) + 현금 − 빌린 돈<br>영업가치는 분기마다, 현금과 빌린 돈은 매주 바뀝니다.</div></div>`;
+  h += `<div class="panel"><h4>상장 절차</h4><div class="formula">회사 가치 ${eok(E.listVal(S))} + 요건 6개 → 본부에 '상장 추진'이 열림<br>주관사 고르기 → 예비심사 → 수요예측 → 공모가 결정 → 상장일. 단계마다 한 주씩 씁니다.<br>상장 뒤에는 주가가 매주 움직이고, 해마다 주주총회에서 재선임 표결을 합니다.</div></div>`;
   h += `<div class="panel"><h4>끝나는 길</h4><div class="formula">· 상장: 엔딩을 보고 상장사로 계속하거나 새 회사<br>· 해임: 해마다 첫 달 이사회 재신임(7명 중 4표). 지분이 줄면 내 쪽 이사가 줄고, 30% 밑이면 긴급 이사회<br>· 매각: 인수 제안을 받아들이면<br>· 파산: 현금이 바닥나고 아무도 돈을 대주지 않거나, 자본이 두 분기 연속 마이너스</div></div>`;
   overlay(h);
 }
@@ -295,19 +304,20 @@ function ovHistory() {
 function ovSave() {
   const str = exportStr();
   overlay(`<div class="h3">저장</div><div class="sub">자동 저장 중입니다(이 브라우저). 다른 기기로 옮기려면 글자열을 복사하세요.</div>
+<div class="panel"><h4>처음부터</h4><div style="font-size:12px;color:#A9B6C0">지금 회사(${esc(S.co.name)})는 연혁에 남기고 새 회사로 시작합니다. 되돌릴 수 없습니다.</div><button class="btn" data-act="restart">새 회사로 처음부터</button></div>
 <div class="panel"><h4>내보내기</h4><textarea id="exp" readonly>${str}</textarea><button class="btn small" data-act="copy">복사</button></div>
 <div class="panel"><h4>가져오기</h4><textarea id="imp" placeholder="저장 글자열을 붙여 넣으세요"></textarea><button class="btn small" data-act="import">불러오기</button><div id="impmsg" style="font-size:12px;color:#F7B69E;margin-top:6px"></div></div>
-<div class="panel"><h4>과정 장면</h4><div style="font-size:12px;color:#A9B6C0">실행하면 1.5~3초 동안 장면 카드 안에서 과정을 보여 줍니다. 지금 ${C.anim.off() ? '꺼짐' : '켜짐'}.</div><button class="btn small ghost" data-act="animtoggle">${C.anim.off() ? '켜기' : '끄기'}</button></div>
-<div class="panel"><h4>처음부터</h4><div style="font-size:12px;color:#A9B6C0">지금 회사를 연혁에 남기고 새 회사로 시작합니다. 되돌릴 수 없습니다.</div><button class="btn small ghost" data-act="restart">새 회사로 시작</button></div>`);
+<div class="panel"><h4>과정 장면</h4><div style="font-size:12px;color:#A9B6C0">실행하면 1.5~3초 동안 장면 카드 안에서 과정을 보여 줍니다. 지금 ${C.anim.off() ? '꺼짐' : '켜짐'}.</div><button class="btn small ghost" data-act="animtoggle">${C.anim.off() ? '켜기' : '끄기'}</button></div>`);
 }
 
 // ---------- 그리기 ----------
 function render() {
-  C.anim.finish();
+  C.anim.finish(); $('main').classList.remove('playing');
   const k = S.flow.k; const main = $('main');
   meters();
   let h;
-  if (k === 'start') h = startView();
+  if (askResume) h = resumeView();
+  else if (k === 'start') h = startView();
   else if (k === 'hq') h = hqView();
   else if (k === 'scene') h = sceneView();
   else if (k === 'result') h = resultView();
@@ -325,27 +335,38 @@ function render() {
     C.anim.play({ a: 'run', label: S.flow.rpt.label }, q, () => { q.style.height = '0'; q.style.opacity = '0'; q.style.marginBottom = '-10px'; setTimeout(() => q.remove(), 400); });
   }
 }
-let runShown = '';
+let runShown = '', askResume = false;
+// 첫 화면: 저장이 있으면 이어 하기 / 새 회사로 시작
+function resumeView() {
+  const d = dateInfo(S.week), cap = E.mcap(S);
+  return `<div class="intro"><div class="h3">사장의 시간</div><div class="sub">저장된 회사가 있습니다</div></div>
+<button class="tile wide resume" data-act="resume"><div class="e">▶️</div><div><div class="n">이어 하기 · ${esc(S.co.name)}</div><small>${d.yr}년차 ${d.q}분기 · ${S.pub ? '시가총액' : '회사 가치'} ${eok(cap)} · 내 지분 ${num(E.stake(S) * 100)}%${S.over ? ' · 끝난 회사' : ''}</small></div></button>
+<button class="tile wide" data-act="restart"><div class="e">🏭</div><div><div class="n">새 회사로 시작</div><small>지금 회사는 연혁에 남습니다${S.history.length ? ' (지금까지 ' + (S.history.length + 1) + '번째 회사)' : ''}</small></div></button>`;
+}
 
 // ---------- 눌림 ----------
 document.addEventListener('click', (ev) => {
   const t = ev.target.closest('[data-act]'); if (!t) return;
   const act = t.dataset.act;
   try {
-    if (act === 'tile') { D.chooseTile(S, t.dataset.id); save(); render(); }
+    if (act === 'resume') { askResume = false; render(); }
+    else if (act === 'tile') { D.chooseTile(S, t.dataset.id); save(); render(); }
     else if (act === 'choose') {
       const view = lastView, i = +t.dataset.i;
       const res = D.choose(S, i);
       if (res) {
         res.stage = { bg: view.bg, label: sceneLabel(view), emoji: view.who.emoji, name: view.who.name, kind: view.kind }; save(); render();
-        if (res.anims && res.anims.length) C.anim.play(Object.assign({ who: view.who.emoji, place: view.bg }, res.anims[0]), document.querySelector('#main .stage')); // 결과 화면의 장면 카드 안에서 과정을 먼저 보여 준다
+        if (res.anims && res.anims.length && !C.anim.off()) { // 결과 화면의 장면 카드 안에서 과정을 먼저 보여 주고, 그동안 결과 글은 가려 둔다
+          const main = $('main'); main.classList.add('playing');
+          C.anim.play(Object.assign({ who: view.who.emoji, place: view.bg }, res.anims[0]), document.querySelector('#main .stage'), () => main.classList.remove('playing'));
+        }
       }
     } else if (act === 'next') {
       if (S.flow.k === 'start') { const ni = $('coname'); const nm = ni ? ni.value.replace(/["'<>&]/g, '').trim().slice(0, 12) : ''; if (nm) S.co.name = nm; D.start(S); } else D.next(S);
       save(); render();
     } else if (act === 'newco') { S = D.newCompany(S); save(); render(); }
     else if (act === 'cont') { D.continueListed(S); save(); render(); }
-    else if (act === 'animtoggle') { try { localStorage.setItem('ceo-anim-off', C.anim.off() ? '0' : '1'); } catch (e) { /* 저장 공간 없음 */ } ovSave(); }
+    else if (act === 'animtoggle') { try { localStorage.setItem(C.anim.OFFKEY, C.anim.off() ? '0' : '1'); } catch (e) { /* 저장 공간 없음 */ } ovSave(); }
     else if (act === 'ledger') ovLedger();
     else if (act === 'goal') ovGoal();
     else if (act === 'history') ovHistory();
@@ -354,7 +375,7 @@ document.addEventListener('click', (ev) => {
     else if (act === 'lastrpt') { overlay(reportHTML(S.rpt[S.rpt.length - 1], false)); }
     else if (act === 'copy') { const e = $('exp'); e.select(); try { navigator.clipboard.writeText(e.value); } catch (x) { document.execCommand('copy'); } t.textContent = '복사됨'; }
     else if (act === 'import') { try { importStr($('imp').value); $('ov').classList.remove('on'); } catch (e) { $('impmsg').textContent = '불러오지 못했습니다: ' + e.message; } }
-    else if (act === 'restart') { if (confirm('지금 회사를 연혁에 남기고 새 회사로 시작할까요?')) { S.over = S.over || { kind: 'quit', text: '대표가 회사를 정리했습니다.' }; S = D.newCompany(S); save(); $('ov').classList.remove('on'); render(); } }
+    else if (act === 'restart') { if (confirm('지금 회사를 연혁에 남기고 새 회사로 시작할까요?')) { S.over = S.over || { kind: 'quit', text: '대표가 회사를 정리했습니다.' }; S = D.newCompany(S); S.flow = { k: 'start' }; askResume = false; save(); $('ov').classList.remove('on'); render(); } }
   } catch (e) { $('main').innerHTML = `<div class="panel"><h4>오류</h4><div style="font-size:12px">${esc(e.message)}</div></div>`; console.error(e); }
 });
 
@@ -362,6 +383,7 @@ document.addEventListener('click', (ev) => {
 function boot() {
   S = load();
   if (!S) { S = E.newGame((Date.now() ^ (Math.random() * 4294967296)) >>> 0); S.flow = { k: 'start' }; save(); }
+  else if (S.flow.k !== 'start') askResume = true; // 저장이 있으면 첫 화면에서 이어 할지 새로 할지 고른다
   if (S.flow.k === 'run') D.pop(S);
   render();
   window.__game = { get S() { return S; }, set S(x) { S = x; }, render, save, A, D, E }; // 화면 시험용 손잡이

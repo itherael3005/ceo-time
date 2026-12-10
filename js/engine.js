@@ -153,12 +153,25 @@ function migrate(S) {
   S.counters.board = S.counters.board || { votes: 0, fails: 0 };
   S.counters.seenIds = S.counters.seenIds || {};
   S.mile = S.mile || 0;
+  S.idx = S.idx || { cpi: 1, mat: 1, inf: 0.025, lock: null, cpiY: 1 }; // 옛 저장은 1.0에서 시작
   if (!S.lines) { // 2·3판 저장: 지금 생산 칸을 기존 라인으로 나눠 채운다
     const n = Math.max(1, Math.round(S.cap / K.lineSlots)), each = Math.floor(S.cap / n);
     S.lines = []; for (let i = 0; i < n; i++) S.lines.push({ s: i === n - 1 ? S.cap - each * (n - 1) : each, w: (S.week || 0) - 200, ready: -1, on: true, k: 'base' });
   }
   S.v = 2;
   return S;
+}
+function indexWeek(S, w) {
+  const I = S.idx;
+  if (w > 0 && w % 48 === 0) { // 새해: 올해 물가 상승률을 굴린다(대개 2~3.5%, 가끔 고물가·저물가)
+    const r = rnd(S); I.inf = r < 0.12 ? 0.045 + 0.02 * rnd(S) : r < 0.25 ? 0.005 + 0.01 * rnd(S) : 0.018 + 0.017 * rnd(S);
+    I.cpiY = I.cpi;
+    S.notes.push('올해 물가는 ' + num(I.inf * 100) + '% 안팎 오를 것으로 봅니다' + (I.inf > 0.04 ? '(고물가)' : I.inf < 0.015 ? '(안정)' : '') + '. 인건비·경비가 따라 오릅니다.');
+  }
+  I.cpi *= 1 + I.inf / 48;
+  I.mat *= Math.exp(0.02 * Math.log(I.cpi / I.mat) + 0.012 * norm(S)); // 원자재는 물가 쪽으로 끌리며 흔들림
+  if (w > 0 && w % 12 === 0) { const r = rnd(S); if (r < 0.07) { I.mat *= 1.12; S.notes.push('원자재 시세가 크게 뛰었습니다(+12%).'); } else if (r < 0.13) { I.mat *= 0.9; S.notes.push('원자재 시세가 크게 내렸습니다(−10%).'); } }
+  if (flagOn(S, 'matContract')) { if (!I.lock) I.lock = I.mat; } else I.lock = null;
 }
 function mark(S, text) { // 같은 주에 같은 줄이 또 오면 한 줄로 합쳐 '×2'로 적는다
   const last = S.tl[S.tl.length - 1];
@@ -188,7 +201,7 @@ function warmQuarter(S0) {
 // ---------- 보조 ----------
 const volIdx = (S) => { let a = 0, b = 0; for (const p of S.prod) { a += (S.ed[p.id] || 0) * p.price; b += (E_BASE[p.id] || p.base) * p.price; } return b ? a / b : 1; };
 const E_BASE = { fryer: 10000, vac: 3000, fan: 2200, hum: 2600 };
-const payrollNow = (S) => K.payroll * S.p.staff * (1 + 0.6 * (Math.max(1, volIdx(S)) - 1)) * modGet(S, 'payroll');
+const payrollNow = (S) => cpi(S) * K.payroll * S.p.staff * (1 + 0.6 * (Math.max(1, volIdx(S)) - 1)) * modGet(S, 'payroll');
 const flagOn = (S, k) => (S.flags[k] || 0) > S.week;
 function modGet(S, k, prod) {
   let m = 1;
@@ -199,21 +212,26 @@ function expire(S) {
   S.mods = S.mods.filter((x) => x.until > S.week);
   for (const k of Object.keys(S.flags)) if (S.flags[k] <= S.week) delete S.flags[k];
 }
-const adSpend = (S) => K.adLv[clamp(S.p.adLevel, 0, 4)] * modGet(S, 'ad');
+const adSpend = (S) => cpi(S) * K.adLv[clamp(S.p.adLevel, 0, 4)] * modGet(S, 'ad');
+// 5판(C): 물가·원자재 지수. 물가는 해마다 다른 폭으로 오르고, 원자재는 따로 오르내린다. 장기계약 중엔 계약할 때 값으로 묶인다.
+const cpi = (S) => (S.idx ? S.idx.cpi : 1);
+const matEff = (S) => (S.idx ? (S.idx.lock || S.idx.mat) : 1);
+const capIdx = (S) => (0.5 * cpi(S) + 0.5 * matEff(S)) * { boom: 1.05, normal: 1, bust: 0.95 }[S.market.phase]; // 설비값 = 인건비 반 + 자재 반, 호황엔 설비 업체가 바쁨
+const rndNow = (S) => cpi(S) * K.rndLv[clamp(S.p.rndLevel, 0, 3)];
+const premNow = (S) => { let p = 0; for (const k of Object.keys(K.prem)) if (flagOn(S, k)) p += K.prem[k]; return cpi(S) * p; };
 const rate = (S) => Math.max(0.03, K.baseRate + S.p.rateAdj + S.p.spread);
 const creditRoom = (S) => Math.max(0, Math.round((0.6 * (S.bal.ar + S.bal.inv) + 0.5 * S.bal.ppe) * S.st.bankTrust - S.bal.debt));
 const stake = (S) => S.sh.mine / S.sh.total;
 const weeklyFixed = (S) => {
-  let prem = 0; for (const k of Object.keys(K.prem)) if (flagOn(S, k)) prem += K.prem[k];
-  return Math.round(S.cap * K.mfgPerSlot) + Math.round(payrollNow(S)) + Math.round(adSpend(S)) + K.rndLv[clamp(S.p.rndLevel, 0, 3)] + prem + Math.round(S.bal.debt * rate(S) / 48);
+  return Math.round(S.cap * K.mfgPerSlot * cpi(S)) + Math.round(payrollNow(S)) + Math.round(adSpend(S)) + Math.round(rndNow(S)) + Math.round(premNow(S)) + Math.round(S.bal.debt * rate(S) / 48);
 };
 const runway = (S) => (S.bal.cash <= 0 ? 0 : S.bal.cash / (4 * weeklyFixed(S)));
 
-function priceNow(S, p) { return p.price * S.p.priceIdx * modGet(S, 'price', p.id); }
+function priceNow(S, p) { return p.price * S.p.priceIdx * modGet(S, 'price', p.id) * Math.pow(cpi(S), 0.95); } // 시장 정가는 물가를 95%쯤 따라간다(나머지는 손님 반응을 보며 판매가 결정으로)
 function demandOf(S, p, noisy) {
   const st = S.st;
   const m = Math.floor((S.week % 48) / 4);
-  const refEff = p.ref * (1 + 0.12 * (st.brand - 1));
+  const refEff = p.ref * (1 + 0.12 * (st.brand - 1)) * cpi(S); // 손님이 '적당하다'고 느끼는 값도 물가를 따라 오른다
   const pr = priceNow(S, p) / refEff;
   const adM = 1 + 0.16 * Math.log(1 + adSpend(S) / 25);
   const organic = Math.pow(1 + K.mktGrowth / 48, S.week);
@@ -293,6 +311,7 @@ function advanceWeek(S, o) {
     if (nx !== ph) { S.market = { phase: nx, since: w }; S.notes.push('시장 국면이 ' + K.phaseName[ph] + '에서 ' + K.phaseName[nx] + '으로 바뀌었습니다.'); }
   }
   for (const l of S.lines) if (!l.on && l.ready <= w) { l.on = true; S.cap += l.s; S.notes.push('새 라인이 가동을 시작했습니다(라인 ' + S.lines.filter((x) => x.on).length + '개).'); }
+  if (!S.noNoise) indexWeek(S, w);
   st.comp += (1 - st.comp) * 0.03;
   st.tech = clamp(st.tech + 0.0004 * P.rndLevel - 0.003 * (st.tech - 1), 0.8, 3);
   st.brand = clamp(st.brand - 0.004 * (st.brand - 1), 0.5, 3);
@@ -322,8 +341,8 @@ function advanceWeek(S, o) {
     const q = Math.round(want[p.id] * scale);
     if (q <= 0) continue;
     used += q * p.slot;
-    const mat = Math.round(q * p.mat * modGet(S, 'mat') / 1000);
-    const proc = Math.round(q * p.proc * modGet(S, 'proc') / 1000);
+    const mat = Math.round(q * p.mat * matEff(S) * modGet(S, 'mat') / 1000);
+    const proc = Math.round(q * p.proc * cpi(S) * modGet(S, 'proc') / 1000);
     post(S, [['inv', mat + proc], ['ap', -mat], ['cash', -proc]], 'supp');
     p.units += q; p.val += mat + proc;
     eachPer(S, (pp) => { pp.units[p.id] = (pp.units[p.id] || 0) + q; });
@@ -346,13 +365,13 @@ function advanceWeek(S, o) {
   }
   info.rev = rev;
   // 4) 비용
-  payExp(S, 'cogs', Math.round(S.cap * K.mfgPerSlot * modGet(S, 'mfg')), 'opex', 'mfg');
+  payExp(S, 'cogs', Math.round(S.cap * K.mfgPerSlot * cpi(S) * modGet(S, 'mfg')), 'opex', 'mfg');
   const dep = Math.round(b.ppe * K.depRate);
   if (dep > 0) { post(S, [['cogs', dep], ['ppe', -dep]]); det(S, 'dep', dep); eachPer(S, (p) => { p.dep += dep; }); }
   payExp(S, 'sga', payrollNow(S), 'opex', 'payroll');
   payExp(S, 'sga', adSpend(S), 'opex', 'ad');
-  payExp(S, 'sga', K.rndLv[clamp(P.rndLevel, 0, 3)], 'opex', 'rnd');
-  let prem = 0; for (const k of Object.keys(K.prem)) if (flagOn(S, k)) prem += K.prem[k];
+  payExp(S, 'sga', rndNow(S), 'opex', 'rnd');
+  const prem = premNow(S);
   payExp(S, 'sga', prem, 'opex', 'prem');
   payExp(S, 'sga', rev * K.commRate, 'opex', 'comm');
   payExp(S, 'intx', b.debt * rate(S) / 48, 'int', 'int');
@@ -518,13 +537,13 @@ function closeQuarter(S, o) {
     bs0: { cash: s.cash, ar: s.ar, inv: s.inv, ppe: s.ppe, debt: s.debt, ap: s.ap },
     pl: { rev: pl.rev, cogs: pl.cogs, gp: pl.rev - pl.cogs, sga: pl.sga, ebit: ebitOf(pl), intx: pl.intx, other: pl.other, pretax: pretax(pl), tax: pl.tax, ni: NI, d: Object.assign({}, per.d) },
     cf: { cfo, cfi: cf.capex, cff: cf.debt + cf.equity, d: Object.assign({}, cf), dCash: b.cash - s.cash, dep: per.dep, ar: -(b.ar - s.ar), inv: -(b.inv - s.inv), ap: b.ap - s.ap },
-    val, stake: stake(S), myValue: Math.round(mcap(S) * stake(S)), mcap: S.pub ? mcap(S) : null, phase: S.market.phase, runway: runway(S),
+    idx: { cpi: cpi(S), mat: matEff(S) }, val, stake: stake(S), myValue: Math.round(mcap(S) * stake(S)), mcap: S.pub ? mcap(S) : null, phase: S.market.phase, runway: runway(S),
     sold: Object.assign({}, per.sold), missed: Object.assign({}, per.missed),
   };
   const last = S.rpt[S.rpt.length - 1];
   const pq = S.qh[S.qh.length - 2] || { rev: pl.rev, ni: NI, ebit: ebitOf(pl) };
   rpt.look = look(S);
-  rpt.prev = last ? { val: last.val.value, myValue: last.myValue, rev: last.pl.rev, ni: last.pl.ni, ebit: last.pl.ebit, cash: last.bs.cash, stake: last.stake, look: last.look } : { val: prevVal, myValue: Math.round(prevVal * 0.56), rev: pq.rev, ni: pq.ni, ebit: pq.ebit, cash: s.cash, stake: 0.56 };
+  rpt.prev = last ? { val: last.val.value, myValue: last.myValue, rev: last.pl.rev, ni: last.pl.ni, ebit: last.pl.ebit, cash: last.bs.cash, stake: last.stake, look: last.look, cogsR: last.pl.rev ? last.pl.cogs / last.pl.rev : null } : { val: prevVal, myValue: Math.round(prevVal * 0.56), rev: pq.rev, ni: pq.ni, ebit: pq.ebit, cash: s.cash, stake: 0.56 };
   rpt.listing = listing(S, val);
   rpt.grade = grade(rpt);
   S.rpt.push(rpt); if (S.rpt.length > 12) S.rpt.shift();
@@ -545,14 +564,18 @@ function listing(S, val) {
   const eq = S.bal.capital + S.bal.re + ni(S.per.q.pl);
   const last2 = h.slice(n - 2).every((x) => x.ni > 0);
   const items = [
-    { t: '최근 4분기 세전이익 120억 이상', now: eok(pre4), ok: pre4 >= 12000 },
-    { t: '자기자본 400억 이상', now: eok(eq), ok: eq >= 40000 },
+    { t: '최근 4분기 세전이익 ' + eok(12000 * cpi(S)) + ' 이상', now: eok(pre4), ok: pre4 >= 12000 * cpi(S) },
+    { t: '자기자본 ' + eok(40000 * cpi(S)) + ' 이상', now: eok(eq), ok: eq >= 40000 * cpi(S) },
     { t: '연 매출 성장률 ' + K.list.growth + '% 이상', now: num(val.growth) + '%', ok: val.growth >= K.list.growth },
     { t: '내 지분 ' + Math.round(K.list.stake * 100) + '% 이상(경영권)', now: num(stake(S) * 100) + '%', ok: stake(S) >= K.list.stake },
     { t: '최근 두 분기 연속 흑자', now: last2 ? '예' : '아니오', ok: last2 },
     { t: '버틸 수 있는 달 4개월 이상', now: num(runway(S)) + '개월', ok: runway(S) >= 4 },
   ];
-  return { items, ok: items.every((x) => x.ok), capOk: val.value >= K.list.val, vcap: val.value };
+  return { items, ok: items.every((x) => x.ok), capOk: val.value >= listVal(S), vcap: val.value };
+}
+// 상장 문턱·목표는 실질 기준: 처음 금액 × 그 해 물가(화면에 그 해 금액과 이유를 보인다)
+function listVal(S) { return Math.round(K.list.val * cpi(S)); }
+function goalVal(S, base) { return Math.round(base * cpi(S));
 }
 function grade(r) {
   let s = 0;
@@ -573,6 +596,6 @@ function snapshot(S) {
   return { cash: S.bal.cash, stake: stake(S), value: v.value, runway: runway(S), val: v };
 }
 
-C.engine = { bsErrors, K, rnd, norm, clone, clamp, sum, eok, num, newGame, advanceWeek, post, ops, audit, valuation, runway, stake, creditRoom, flagOn, modGet, demandOf, priceDemandPct, priceNow, adSpend, rate, weeklyFixed, snapshot, listing, monthLabel, quarterLabel, ni, pretax, ebitOf, PRODUCTS, checkOver, rescue, migrate, mark, mcap, fairPx, look, weekLabel };
+C.engine = { bsErrors, K, rnd, norm, clone, clamp, sum, eok, num, newGame, advanceWeek, post, ops, audit, valuation, runway, stake, creditRoom, flagOn, modGet, demandOf, priceDemandPct, priceNow, adSpend, rate, weeklyFixed, snapshot, listing, monthLabel, quarterLabel, ni, pretax, ebitOf, PRODUCTS, checkOver, rescue, migrate, mark, mcap, fairPx, look, weekLabel, cpi, matEff, capIdx, listVal, goalVal };
 if (typeof module !== 'undefined') module.exports = C.engine;
 })(typeof window !== 'undefined' ? window : globalThis);

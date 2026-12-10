@@ -21,7 +21,7 @@ const SPLIT = 20;    // 상장 전 액면분할(주식 수 20배, 지분율은 �
 
 function canStart(S) {
   if (S.pub || S.ipo || S.over) return false;
-  const v = E.valuation(S); return v.value >= E.K.list.val && E.listing(S, v).ok;
+  const v = E.valuation(S); return v.value >= E.listVal(S) && E.listing(S, v).ok;
 }
 const ready = (S) => !!S.ipo && S.week >= S.ipo.wait;
 const tileOn = (S) => canStart(S) || ready(S);
@@ -188,8 +188,8 @@ function sell(S, f, X) {
 function ending(S) {
   const k = S.over ? S.over.kind : '';
   const hold = k === 'bankrupt' || k === 'sold' ? 0 : Math.round(E.mcap(S) * E.stake(S));
-  const wealth = hold + S.me.cash;
-  const g = wealth >= 1000000 ? 'S' : wealth >= 500000 ? 'A' : wealth >= 200000 ? 'B' : wealth >= 70000 ? 'C' : wealth >= 10000 ? 'D' : 'F';
+  const wealth = hold + S.me.cash, real = wealth / E.cpi(S); // 등급은 물가를 뺀 실질 금액으로
+  const g = real >= 1000000 ? 'S' : real >= 500000 ? 'A' : real >= 200000 ? 'B' : real >= 70000 ? 'C' : real >= 10000 ? 'D' : 'F';
   return { hold, cash: S.me.cash, wealth, grade: g, cap: E.mcap(S) };
 }
 

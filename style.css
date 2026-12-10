@@ -131,3 +131,11 @@ table.t td.lg{width:52%;line-height:1.35}
 @keyframes blink{50%{opacity:.35}}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#2B3D4C}.dot.on{background:#9EC5DC}
 .plus,.minus{font-size:10.5px;margin-left:4px;padding:1px 5px;border-radius:8px;background:#263746}.plus{color:#9FD9C5}.minus{color:#F7B69E}
+/* 5판(C): 물가·원자재 한 줄 */
+.idxl{display:flex;justify-content:space-between;font-size:11.5px;color:#C9D3DB;margin:-2px 2px 8px}.idxl small{color:#A9B6C0;font-size:10px}
+.idxl .dn{color:#F7B69E;font-weight:700}.idxl .up{color:#9FD9C5;font-weight:700}
+.idxn{font-size:10.5px;color:#A9B6C0;margin:-5px 2px 8px}
+.tile.resume{border-color:#9EC5DC;background:#1F3040}.tile.resume .n{color:#9EC5DC}
+/* 과정 장면이 도는 동안 카드를 키우고 결과 글은 가렸다가 끝나면 보인다 */
+.stage{transition:height .25s}.stage.busy{height:250px}
+#main .res,#main .stage~.btn,#main .dlg{transition:opacity .3s}#main.playing .res,#main.playing .stage~.btn,#main.playing .dlg{opacity:0;pointer-events:none}

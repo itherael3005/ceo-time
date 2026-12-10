@@ -48,7 +48,7 @@ function buildV(S) {
     adCost: E.adSpend(S) / 100,
     min: Math.min, max: Math.max, round: Math.round,
     listed: !!S.pub, ipv: () => C.corp.ipoView(S), bdv: () => C.corp.boardView(S),
-    lines: (S.lines || []).length, oldLines: E.look(S).old,
+    lines: (S.lines || []).length, oldLines: E.look(S).old, kx: E.capIdx(S), cpi: E.cpi(S),
   };
   // 재고가 몇 주치인가
   const ed = S.prod.reduce((a, p) => a + S.ed[p.id] * p.slot, 0) || 1;
@@ -77,8 +77,10 @@ const LBL = {
   'st.bankTrust': ['은행 신뢰', ''], 'st.invTrust': ['투자자 신뢰', ''], 'st.custTrust': ['거래처 신뢰', ''], 'st.comp': ['경쟁 압력', ''],
 };
 const MODL = { apWeeks: '대금 지급 기간', demand: '판매', mat: '원자재값', proc: '가공비', prodCap: '생산 능력', price: '판매가', payroll: '인건비', arSlow: '외상 회수 속도', mfg: '공장 고정비', ad: '광고 효과 비용' };
-const FLAGL = { epr: '포장재 대응', fireSafe: '방재 설비', chipStock: '칩 선매입', preCert: '사전 시험', pbPrep: '자사 판촉', priorArt: '선행기술 조사', selfCheck: '자체 재측정', rival: '경쟁사 진입', reg: '규제 대응 완료', secure: '보안 점검', ipoPitch: '증권사 수수료 할인', unionAngry: '노조 불만', creditIns: '신용보험', ins: '제조물 보험', fxHedge: '환율 고정', matContract: '원자재 장기계약', retain: '핵심 인력 성과급', maint: '설비 정비 강화', fixedRate: '고정금리', certified: '안전 인증', intel: '경쟁사 정보', export: '해외 판로', listingPrep: '상장 준비팀', creditLine: '한도 약정' };
+const FLAGL = { drill: '사고 대응 훈련', forewarned: '경쟁 대비', epr: '포장재 대응', fireSafe: '방재 설비', chipStock: '칩 선매입', preCert: '사전 시험', pbPrep: '자사 판촉', priorArt: '선행기술 조사', selfCheck: '자체 재측정', rival: '경쟁사 진입', reg: '규제 대응 완료', secure: '보안 점검', ipoPitch: '증권사 수수료 할인', unionAngry: '노조 불만', creditIns: '신용보험', ins: '제조물 보험', fxHedge: '환율 고정', matContract: '원자재 장기계약', retain: '핵심 인력 성과급', maint: '설비 정비 강화', fixedRate: '고정금리', certified: '안전 인증', intel: '경쟁사 정보', export: '해외 판로', listingPrep: '상장 준비팀', creditLine: '한도 약정' };
 
+// 도장 장면을 붙일 '계약·제도' 깃발(보험·계약·인증·제도 도입)
+const CONTRACT = new Set(['creditIns', 'ins', 'fxHedge', 'matContract', 'retain', 'maint', 'fixedRate', 'certified', 'creditLine', 'export', 'listingPrep', 'reg', 'epr', 'fireSafe', 'secure', 'drill', 'intel', 'forewarned']);
 function getPath(S, path) { const [a, k] = path.split('.'); return [S[a], k]; }
 const M = (x) => Math.round(x * 100);
 
@@ -110,9 +112,9 @@ function applyFx(S, fx, V, X) {
       case 'equity': ops.equity(S, M(val('amt')), val('pct')); E.mark(S, '투자 유치 ' + num(val('amt')) + '억 (지분 ' + num(val('pct')) + '% 내줌)'); X.anims.push({ a: 'stamp', t: '계약', s: '투자 ' + num(val('amt')) + '억 · 지분 ' + num(val('pct')) + '%' }); break;
       case 'options': ops.options(S, val('pct')); shows.push('스톡옵션 ' + num(val('pct')) + '% 발행'); break;
       case 'buyback': ops.buyback(S, M(val('amt')), val('pct')); X.anims.push({ a: 'stamp', t: '소각', s: '자사주 ' + num(val('pct')) + '% 소각' }); break;
-      case 'spend': ops.spend(S, M(val('amt')), f.to, f.key); break;
+      case 'spend': ops.spend(S, M(val('amt') * costF(S, f)), f.to, f.key); break;
       case 'gain': ops.gain(S, M(val('amt'))); break;
-      case 'capex': ops.capex(S, M(val('amt')), f.slots !== undefined ? val('slots') : 0); if (f.slots && val('slots') > 0) { shows.push('생산 능력 +' + num(val('slots')) + '칸(' + E.K.buildWeeks + '주 뒤 가동)'); E.mark(S, (val('slots') >= 6000 ? '해외 공장 인수' : val('slots') >= 3000 ? '새 생산 라인 착공' : '중고 라인 도입') + ' (' + num(val('amt')) + '억)'); X.anims.push({ a: 'build', n: val('slots') }); } break;
+      case 'capex': ops.capex(S, M(val('amt') * costF(S, f)), f.slots !== undefined ? val('slots') : 0); if (f.slots && val('slots') > 0) { shows.push('생산 능력 +' + num(val('slots')) + '칸(' + E.K.buildWeeks + '주 뒤 가동)'); E.mark(S, (val('slots') >= 6000 ? '해외 공장 인수' : val('slots') >= 3000 ? '새 생산 라인 착공' : '중고 라인 도입') + ' (' + num(val('amt')) + '억)'); X.anims.push({ a: 'build', n: val('slots') }); } else if (val('amt') >= 2) X.anims.push({ a: 'build', n: 0, s: '설비 투자 ' + num(Math.round(val('amt') * costF(S, f) * 10) / 10) + '억' }); break;
       case 'wo': { const x = ops.writeoffAR(S, M(val('amt'))); if (x) shows.push('받을 돈 ' + eok(x) + ' 손실'); break; }
       case 'wd': { const x = ops.writedownInv(S, M(val('amt'))); if (x) shows.push('재고 ' + eok(x) + ' 폐기'); break; }
       case 'set': case 'add': case 'mul': {
@@ -123,8 +125,9 @@ function applyFx(S, fx, V, X) {
         o[k] = nv;
         // 과정 장면: 가격은 매장, 인력은 사무실, 기술 도약은 연구소
         if (f.k === 'p.priceIdx' && nv !== old) X.anims.push({ a: 'shop', up: nv > old });
-        else if (f.k === 'p.staff' && Math.abs(nv - old) >= 0.015) X.anims.push({ a: 'hire', out: nv < old, n: Math.round(Math.abs(nv - old) * 100) });
-        else if (f.k === 'st.tech' && nv - old >= 0.03) X.anims.push({ a: 'lab', ok: true });
+        else if (f.k === 'p.staff' && Math.abs(nv - old) >= 0.01) X.anims.push({ a: 'hire', out: nv < old, n: Math.round(Math.abs(nv - old) * 100) });
+        else if (f.k === 'st.tech' && nv > old) X.anims.push({ a: 'lab', ok: nv - old >= 0.025 });
+        else if (f.k === 'st.reach' && nv - old >= 0.03) X.anims.push({ a: 'stamp', t: '계약', s: '판로 +' + num((nv - old) * 100) + '%' });
         const l = LBL[f.k];
         if (l && !f.quiet && nv !== old) {
           if (f.k === 'p.priceIdx') shows.push('판매가 ' + (nv > old ? '+' : '') + num((nv / old - 1) * 100) + '%');
@@ -141,10 +144,12 @@ function applyFx(S, fx, V, X) {
         const mul = val('mul');
         S.mods.push({ k: f.k, prod: f.prod, mul, until: w === 0 ? 1e9 : S.week + w });
         if (f.k === 'price') X.anims.push({ a: 'shop', up: mul > 1 });
+        else if (f.k === 'prodCap' && mul > 1) X.anims.push({ a: 'build', n: 0, s: '생산 능력 +' + num((mul - 1) * 100) + '%' + (w ? ' (' + w + '주)' : '') });
         if (!f.quiet) shows.push((MODL[f.k] || f.k) + ' ' + (mul >= 1 ? '+' : '') + num((mul - 1) * 100) + '%' + (w === 0 ? '' : ' (' + w + '주)'));
         break;
       }
-      case 'flag': { const w = f.weeks === undefined ? 0 : f.weeks; S.flags[f.k] = w === 0 ? 1e9 : S.week + w; if (FLAGL[f.k] && !f.quiet) shows.push(FLAGL[f.k] + (w ? ' ' + w + '주' : '')); break; }
+      case 'flag': { const w = f.weeks === undefined ? 0 : f.weeks; S.flags[f.k] = w === 0 ? 1e9 : S.week + w;
+        if (CONTRACT.has(f.k) && !f.quiet) X.anims.push({ a: 'stamp', t: '계약', s: FLAGL[f.k] + (w ? ' ' + w + '주' : '') }); if (FLAGL[f.k] && !f.quiet) shows.push(FLAGL[f.k] + (w ? ' ' + w + '주' : '')); break; }
       case 'unflag': delete S.flags[f.k]; break;
       case 'rate': if (!E.flagOn(S, 'fixedRate')) { S.p.rateAdj += val('d'); shows.push('금리 ' + (val('d') >= 0 ? '+' : '') + num(val('d') * 100) + '%p'); } break;
       case 'market': S.market = { phase: f.phase, since: S.week }; shows.push('시장 ' + E.K.phaseName[f.phase]); break;
@@ -216,6 +221,23 @@ function pickPlaceScene(S, placeId) {
   return wpick(S, list, V, (s) => s.w === undefined ? 1 : s.w);
 }
 
+// 5판(C): 자료에 숫자로 박힌 비용(spend·capex)은 그 주의 물가·원자재·경기로 다시 계산한다. 식으로 된 금액(매출 비례 등)은 이미 그 주 값이라 그대로.
+function costF(S, f) {
+  if (typeof f.amt !== 'number') return 1;
+  if (f.op === 'capex') return E.capIdx(S);
+  return f.to === 'cogs' ? Math.sqrt(E.cpi(S) * E.matEff(S)) : E.cpi(S);
+}
+function walkFx(c, fn) { const go = (fx) => { for (const f of fx || []) { fn(f); if (f.then) go(f.then); if (f.else) go(f.else); if (f.yes) go(f.yes); if (f.no) go(f.no); } }; go(c.fx); if (c.y) go(c.y.fx); if (c.n) go(c.n.fx); }
+function hasOp(c, op) { let h = false; walkFx(c, (f) => { if (f.op === op) h = true; }); return h; }
+function costMap(S, choices) { // 원래 금액 → 이번 주 금액
+  const m = new Map();
+  for (const c of choices || []) walkFx(c, (f) => { if ((f.op === 'spend' || f.op === 'capex' || f.op === 'borrow') && typeof f.amt === 'number') { const k = f.op === 'borrow' ? 1 : costF(S, f); if (Math.abs(k - 1) > 0.005 && !m.has(f.amt)) m.set(f.amt, f.amt * k); } });
+  return m;
+}
+function scaleText(s, m) {
+  if (!m || !m.size || !s) return s;
+  return s.replace(/(\d+(?:\.\d+)?)억/g, (all, x) => (m.has(+x) ? num(Math.round(m.get(+x) * 10) / 10) + '억' : all));
+}
 function renderLines(lines, V, salt) {
   const out = [];
   for (const l of lines || []) {
@@ -235,18 +257,21 @@ function render(S, step) {
   if (def.vars) for (const k of Object.keys(def.vars)) V[k] = ev(def.vars[k], V);
   if (step.kind === 'forecast') return renderForecast(S, step, V);
   const pen = energyPenalty(S);
+  const cmap = costMap(S, def.choices), mr = E.matEff(S) / E.cpi(S) - 1;
   const choices = def.choices.map((c, i) => {
     const shown = !c.show || ev(c.show, V);
     const enabled = !c.c || ev(c.c, V);
-    let sub = tpl(c.s || '', V);
+    const cm = costMap(S, [c]);
+    let sub = scaleText(tpl(c.s || '', V), cm);
+    if (hasOp(c, 'capex') && Math.abs(mr) >= 0.05) sub += ' · 원자재 ' + (mr > 0 ? '비쌀 때 ▲' : '쌀 때 ▼') + num(Math.abs(mr) * 100) + '%';
     if (c.p !== undefined) {
       const p = clamp(ev(c.p, V) - pen, 0, 1);
       sub = (sub ? sub + ' · ' : '') + (c.pl || '성사 확률') + ' ' + Math.round(p * 100) + '%' + (pen ? ' (체력 저하 −10%p)' : '');
     }
-    return { i, t: tpl(c.t, V), s: sub, enabled, why: enabled ? '' : tpl(c.why || '조건이 맞지 않습니다', V), shown };
+    return { i, t: scaleText(tpl(c.t, V), cm), s: sub, enabled, why: enabled ? '' : tpl(c.why || '조건이 맞지 않습니다', V), shown };
   }).filter((c) => c.shown);
   const who = def.who || ['비서실', '👩‍💻'];
-  return { kind: step.kind, id: def.id || step.id, place: step.place, label: step.label || def.label, bg: def.bg || (step.kind === 'place' ? placeOf(step.place).bg : '🏢'), who: { name: tpl(who[0], V), emoji: who[1] }, text: renderLines(def.lines, V, hash(S.seed, S.week, def.id || step.id || '')).join(' '), choices, warn: pen ? '체력이 바닥에 가깝습니다. 확률이 −10%p 깎입니다. 쉬는 것도 방법입니다.' : '' };
+  return { kind: step.kind, id: def.id || step.id, place: step.place, label: step.label || def.label, bg: def.bg || (step.kind === 'place' ? placeOf(step.place).bg : '🏢'), who: { name: tpl(who[0], V), emoji: who[1] }, text: scaleText(renderLines(def.lines, V, hash(S.seed, S.week, def.id || step.id || '')).join(' '), cmap), choices, warn: pen ? '체력이 바닥에 가깝습니다. 확률이 −10%p 깎입니다. 쉬는 것도 방법입니다.' : '' };
 }
 
 function renderForecast(S, step, V) {

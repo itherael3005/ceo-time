@@ -11,6 +11,7 @@ for (let i = 1; i <= N; i++) {
   const seen = [];
   const r = B.play(5000 + i, POL, MAXQ, null, (S, view) => seen.push({ w: S.week, id: view.id, text: view.text, kind: view.kind }));
   const S = r.S; const k = S.over ? S.over.kind : 'alive';
+  if (S.idx && S.hist.q.length >= 36) { (out.cpi = out.cpi || []).push(S.idx.cpi); (out.mat = out.mat || []).push(S.idx.mat); }
   out.ends[k] = (out.ends[k] || 0) + 1;
   if ((S.peak || 0) >= 1000000) out.cap1jo++;
   if (r.stats.listed) out.listed++;
@@ -32,6 +33,7 @@ const f = (x) => (x / N).toFixed(1);
 console.log(`봇 ${POL}, 판 ${N}, 최대 ${MAXQ}분기`);
 console.log('끝', JSON.stringify(out.ends), '· 1조 도달', out.cap1jo, '· 상장한 판', out.listed, '· 재신임 표결', out.boardVotes, '부결', out.boardFail);
 if (out.bd) { const s = out.scs.slice().sort((a, b) => a - b); console.log('표결 내역', JSON.stringify(out.bd), '· 첫 해 정기 표결 부결', out.firstYearFail || 0, '· 평가 점수 25/50/75%', s[Math.floor(s.length * 0.25)], s[Math.floor(s.length * 0.5)], s[Math.floor(s.length * 0.75)]); }
+if (out.cpi) { const p = (a) => { a = a.slice().sort((x, y) => x - y); return [a[0], a[Math.floor(a.length / 2)], a[a.length - 1]].map((x) => '+' + ((x - 1) * 100).toFixed(0) + '%').join(' / '); }; console.log('36분기 넘게 간 판의 끝 물가(최소/중앙/최대)', p(out.cpi), '· 원자재', p(out.mat), '(' + out.cpi.length + '판)'); }
 console.log('급한 보고 연', (out.events / out.weeks * 48).toFixed(1), '회');
 console.log(`첫 24주: 본 장면 ${f(agg.shows)}개, 서로 다른 장면 ${f(agg.distinct)}종, 같은 글 다시 본 횟수 ${f(agg.textRep)} (종류별 ${JSON.stringify(agg.rep)})`);
 if (out.chains) console.log('이어지는 사건: 나온 줄기', Object.keys(out.chains).length, '종, 판당', (Object.values(out.chains).reduce((a, b) => a + b, 0) / N).toFixed(1), '번');

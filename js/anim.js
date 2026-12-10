@@ -32,13 +32,14 @@ function showChip(e, t) { const k = seg(t, 0.82, 0.92); at(e, 50, 46, 0.85 + 0.1
 // setup(L, o) → 상태, frame(t, st, o). cap0 진행 글, cap1 끝 글
 const SC = {
   build: {
-    cap0: () => '새 라인을 까는 중…', cap1: (o) => '완공',
+    cap0: (o) => (o.n ? (o.renew ? '낡은 라인을 바꾸는 중…' : '새 라인을 까는 중…') : (o.s && /설비/.test(o.s) ? '설비를 들이는 중…' : '생산을 늘리는 중…')), cap1: (o) => (o.n ? (o.renew ? '교체 완료' : '착공 · 4주 뒤 가동') : (o.s && /설비/.test(o.s) ? '설치 완료' : '생산 늘림')),
     setup(L, o) {
-      const pl = emoji(L, o.place || '🏭', 64); at(pl, 18, 100);
-      const row1 = slots(L, 6, 38, 68, 92), row2 = slots(L, 6, 38, 68, 116);
-      return { pl, rows: row1.concat(row2), who: person(L, o.who), c: chip(L, '생산 능력 +' + Number(o.n || 0).toLocaleString('ko-KR') + '칸') };
+      const pl = emoji(L, '🏭', 64); at(pl, 18, 104);
+      const crane = emoji(L, o.n ? '🏗️' : '⚙️', 40);
+      const row1 = slots(L, 6, 38, 68, 96), row2 = slots(L, 6, 38, 68, 120);
+      return { pl, crane, rows: row1.concat(row2), who: person(L, o.who), c: chip(L, o.n ? '생산 능력 +' + Number(o.n).toLocaleString('ko-KR') + '칸' : (o.s || '생산을 늘렸습니다')) };
     },
-    frame(t, s) { at(s.pl, 18, 100, 1 + 0.04 * Math.sin(t * Math.PI * 6)); fill(s.rows, seg(t, 0.05, 0.8)); nod(s.who, t); showChip(s.c, t); },
+    frame(t, s) { at(s.pl, 18, 104, 1 + 0.04 * Math.sin(t * Math.PI * 6)); at(s.crane, lerp(38, 68, seg(t, 0.05, 0.8)), 62, 1, 1, Math.sin(t * Math.PI * 10) * 8); fill(s.rows, seg(t, 0.05, 0.8)); nod(s.who, t); showChip(s.c, t); },
   },
   vote: {
     dur: 2900, cap0: (o) => (o.t || '표결') + ' 표결 중…', cap1: (o) => (o.pass ? '통과' : '부결'),
@@ -219,7 +220,9 @@ const SC = {
   },
 };
 // ---------- 재생 ----------
-function off() { try { return localStorage.getItem('ceo-anim-off') === '1'; } catch (e) { return false; } }
+// 끔 설정 키는 3판 화풍부터 새 이름(2판에서 꺼 둔 값이 남아 계속 안 나오던 것을 막음)
+const OFFKEY = 'ceo-anim-off-v3';
+function off() { try { return localStorage.getItem(OFFKEY) === '1'; } catch (e) { return false; } }
 function finish() {
   if (!cur) return;
   const c = cur; cur = null;
@@ -238,7 +241,7 @@ function play(o, host, done) {
   const cap = mk(L, 'pcap'), bar = mk(L, 'pbar'), barIn = mk(bar, 'pbi');
   const st = sc.setup(L, o);
   if (o.delta && st.c) st.c.textContent = o.delta; // 끝 칩은 결과 화면과 같은 전→후
-  const dur = sc.dur || 2400, t0 = performance.now();
+  const dur = sc.dur || 2800, t0 = performance.now();
   const me = cur = { layer: L, host, done, raf: 0 };
   L.addEventListener('click', (e) => { e.stopPropagation(); if (cur === me) finish(); });
   const step = (now) => {
@@ -252,5 +255,5 @@ function play(o, host, done) {
   };
   me.raf = requestAnimationFrame(step);
 }
-C.anim = { play, finish, off, types: Object.keys(SC), playing: () => !!cur };
+C.anim = { play, finish, off, OFFKEY, types: Object.keys(SC), playing: () => !!cur };
 })();

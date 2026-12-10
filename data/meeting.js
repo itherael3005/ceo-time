@@ -47,7 +47,7 @@ const decisions = [
     lines: ['가동률 {round(util*100)}%. 새 라인은 28억, 생산 능력이 약 {round(4000/cap*100)}% 늘어납니다.'],
     choices: [
       { t: '현금으로 증설한다', s: '현금 −28억', c: 'cash >= 32', why: '현금이 모자랍니다', r: '새 라인을 짓기로 했습니다.', fx: [{ op: 'capex', amt: 28, slots: 4000 }] },
-      { t: '대출을 받아 증설한다', s: '빌린 돈 +28억', c: 'room >= 28', why: '은행 한도가 모자랍니다', r: '대출을 끼고 증설합니다.', fx: [{ op: 'borrow', amt: 28 }, { op: 'capex', amt: 28, slots: 4000 }] },
+      { t: '대출을 받아 증설한다', s: '빌린 돈 +28억', c: 'room >= 28', why: '은행 한도가 모자랍니다', r: '대출을 끼고 증설합니다.', fx: [{ op: 'borrow', amt: '28*kx' }, { op: 'capex', amt: 28, slots: 4000 }] },
       { t: '보류한다', s: '변화 없음', r: '증설은 미룹니다.', fx: [] }] },
   { id: 'd_loan', label: '자금 계획', w: 7, cool: 6, cond: 'runway < 5 || cash < 40', who: ['재무이사', '👩‍💼'],
     lines: ['현금이 {n(cash)}억으로 한 달 고정 지출 기준 {n(runway)}개월치뿐입니다.', '은행에서 운전자금을 빌릴 수 있습니다(한도 약 {n(room)}억).'],
