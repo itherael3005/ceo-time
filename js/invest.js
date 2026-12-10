@@ -59,33 +59,45 @@ function def(S, step) {
     return { id: 'inv_pitch_' + t.id, label: '투자 검토 · ' + t.name, who: t.pitch.who, bg: t.emoji,
       lines: [t.pitch.alt[P.alt % t.pitch.alt.length] + ' 총 ' + eok(P.A) + ' 규모입니다.'],
       choices: [
-        { t: '실사를 맡긴다', s: '실사비 ' + eok(fee) + ' · ' + t.wReview + '주 뒤 평가 · 성패는 ' + t.axis + '에 달림', r: '실사팀이 꾸려졌습니다.', fx: [{ op: 'inv', act: 'review', fee }] },
+        { t: '실사를 맡긴다', s: '실사비 ' + eok(fee) + ' · ' + t.wReview + '주 뒤 평가 · 평가는 ' + t.by + '에 좌우', r: '실사팀이 꾸려졌습니다.', fx: [{ op: 'inv', act: 'review', fee }] },
         { t: '넘긴다', s: '변화 없음', r: '이번 안건은 넘겼습니다.', fx: [{ op: 'inv', act: 'pass' }] }] };
   }
   const x = S.invs[step.ref], t = typeOf(x.type);
   if (step.id === 'review') {
     const p = OUT[x.grade], A = x.A, half = r1(A / 2);
     return { id: 'inv_review_' + t.id, label: '투자 검토 · 실사 결과', who: t.review.who, bg: t.emoji,
-      lines: [t.review[x.grade], '평가 ' + x.grade + ': 성공 ' + Math.round(p[0] * 100) + '% · 보통 ' + Math.round(p[1] * 100) + '% · 실패 ' + Math.round(p[2] * 100) + '%. 총 ' + eok(A) + ', ' + t.wSettle + '주 뒤 결과.'],
+      lines: [t.review[x.grade], '평가 ' + x.grade + ': 성공 ' + Math.round(p[0] * 100) + '% · 보통 ' + Math.round(p[1] * 100) + '% · 실패 ' + Math.round(p[2] * 100) + '%. 총 ' + eok(A) + ', ' + t.wSettle + '주 뒤 결과. ' + t.gain + '.'],
       choices: [
         { t: '집행한다', s: '현금 −' + eok(A), c: 'cash - ' + A / 100 + ' >= fixedWk * 8', why: '집행하면 두 달치 고정비도 안 남습니다', r: '돈이 나갔습니다. 이제 기다립니다.', fx: [{ op: 'inv', act: 'go', i: step.ref, k: 1 }] },
-        { t: '대출을 끼고 집행한다', s: '빌린 돈 +' + eok(A) + ' · 은행 신뢰 −3%', c: 'room >= ' + A / 100, why: '은행 한도가 모자랍니다', r: '대출을 받아 집행했습니다.', fx: [{ op: 'inv', act: 'go', i: step.ref, k: 1, loan: true }] },
-        { t: '반만 넣는다', s: '현금 −' + eok(half) + ' · 성과도 반', c: 'cash - ' + half / 100 + ' >= fixedWk * 8', why: '집행하면 두 달치 고정비도 안 남습니다', r: '규모를 줄여 집행했습니다.', fx: [{ op: 'inv', act: 'go', i: step.ref, k: 0.5 }] },
-        { t: '접는다', s: '실사비만 들고 끝', r: '이번 투자는 접었습니다.', fx: [{ op: 'inv', act: 'drop', i: step.ref }] }] };
+        { t: '대출을 끼고 집행한다', s: '빌린 돈 +' + eok(A) + ' · 이자 늘어남 · 은행 신뢰 −3%', c: 'room >= ' + A / 100, why: '은행 한도가 모자랍니다', r: '대출을 받아 집행했습니다.', fx: [{ op: 'inv', act: 'go', i: step.ref, k: 1, loan: true }] },
+        // 반만 넣으면 돈으로 돌아오는 성과(원가·가공비·판로·매각액)는 반, 라인·정비·기술 같은 것은 그대로(글을 동작에 맞춤)
+        { t: '반만 넣는다', s: '현금 −' + eok(half) + ' · 돈으로 돌아오는 성과는 반', c: 'cash - ' + half / 100 + ' >= fixedWk * 8', why: '집행하면 두 달치 고정비도 안 남습니다', r: '규모를 줄여 집행했습니다.', fx: [{ op: 'inv', act: 'go', i: step.ref, k: 0.5 }] },
+        { t: '접는다', s: '이미 낸 실사비만 들고 끝', r: '이번 투자는 접었습니다.', fx: [{ op: 'inv', act: 'drop', i: step.ref }] }] };
   }
   // 안착 결과: 굴린 결과에 따라 고를 것이 다르다
-  const o = x.out, paid = x.paid, add = r1(paid * 0.3);
+  const o = x.out, paid = x.paid, add = r1(paid * 0.3), lk = lossK(t.id), su = t.id === 'startup';
   const lines = [t.outcome[o]];
   let choices;
-  if (o === 'good') choices = [
-    { t: '성과를 알린다', s: '투자자 신뢰 +3% · 브랜드 +1%', r: '기사가 났습니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref, pr: true }] },
-    { t: '조용히 키운다', s: '변화 없음', r: '내실을 다지기로 했습니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref }] }];
+  if (o === 'good' && su) choices = [ // 스타트업 성공은 곧 지분 매각
+    { t: '지분을 팔고 성과를 알린다', s: '약 ' + eok(r1(paid * 2.5)) + ' 회수(산 값의 2.5배) · 투자자 신뢰 +3% · 브랜드 +1%', r: '지분을 팔았습니다. 경제지에 기사가 실렸습니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref, pr: true }] },
+    { t: '조용히 지분을 판다', s: '약 ' + eok(r1(paid * 2.5)) + ' 회수(산 값의 2.5배)', r: '조용히 지분을 팔아 차익을 거뒀습니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref }] }];
+  else if (o === 'good') choices = [
+    { t: '성과를 알린다', s: '투자 성과 그대로 + 투자자 신뢰 +3% · 브랜드 +1%', r: t.name + ' 성과를 발표했습니다. 경제지에 기사가 실렸습니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref, pr: true }] },
+    { t: '조용히 키운다', s: '투자 성과 그대로 · 홍보 효과 없음', r: t.name + '은(는) 알리지 않고 키우기로 했습니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref }] }];
+  else if (o === 'mid' && su) choices = [ // 스타트업 보통: 지금 팔거나, 한 번 더 기다리거나(한 번만)
+    { t: '지금 판다', s: '약 ' + eok(r1(paid * 1.1)) + ' 회수(산 값의 1.1배)', r: '산 값보다 조금 높게 지분을 팔았습니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref }] },
+    ...(x.held ? [] : [{ t: '더 들고 간다', s: '12주 뒤 결과를 한 번 더 봄 · 성공 25% · 보통 35% · 실패 40%', r: '지분을 더 들고 가기로 했습니다.', fx: [{ op: 'inv', act: 'hold', i: step.ref }] }])];
   else if (o === 'mid') choices = [
-    { t: '그대로 운영한다', s: '보통 성과', r: '그대로 갑니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref }] },
-    { t: '정리하고 돈을 뺀다', s: '투자 자산을 팔아 약 ' + eok(r1(paid * 0.85)) + ' 회수 · 성과 없음', r: '정리했습니다.', fx: [{ op: 'inv', act: 'sellout', i: step.ref }] }];
-  else choices = [
-    { t: '손실을 인정하고 정리한다', s: '손상 손실 약 ' + eok(r1(paid * lossK(t.id))) + ' · 투자자 신뢰 −2%', r: '손실을 장부에 반영했습니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref }] },
-    { t: '더 넣어 살려 본다', s: '추가 ' + eok(add) + ' · 40% 확률로 보통까지 회복', c: 'cash >= ' + (add / 100 + 5), why: '현금이 모자랍니다', r: '추가 자금을 넣었습니다.', fx: [{ op: 'inv', act: 'rescue', i: step.ref, add }] }];
+    { t: '그대로 운영한다', s: '보통 성과(효과가 성공의 절반쯤)', r: '그대로 갑니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref }] },
+    { t: '중도에 정리하고 돈을 뺀다', s: '투자 자산을 팔아 약 ' + eok(r1(paid * 0.85)) + ' 회수 · 성과 없음', r: '중도에 정리했습니다.', fx: [{ op: 'inv', act: 'sellout', i: step.ref }] }];
+  else {
+    const first = su ? { t: '손실로 정리한다', s: '지분 ' + eok(paid) + ' 전액 손상 · 투자자 신뢰 −2%' }
+      : t.id === 'mna' ? { t: '영업권 손상을 반영한다', s: '손상 약 ' + eok(r1(paid * lk)) + ' · 나머지는 투자 자산으로 · 인수한 공장은 남음(낡은 라인 1개) · 투자자 신뢰 −2%' }
+      : { t: '손실을 인정한다', s: '손상 약 ' + eok(r1(paid * lk)) + ' · 남은 ' + eok(r1(paid * (1 - lk))) + '는 설비로' + (t.id === 'overseas' ? ' · 수출은 24주 더' : '') + ' · 투자자 신뢰 −2%' };
+    choices = [
+      Object.assign(first, { r: '손실을 장부에 반영했습니다.', fx: [{ op: 'inv', act: 'settle', i: step.ref }] }),
+      { t: '더 넣어 살려 본다', s: '추가 ' + eok(add) + ' · 40% 확률로 보통까지 회복 · 실패하면 추가분까지 손상 계산 · 투자자 신뢰 −2%', c: 'cash >= ' + (add / 100 + 5), why: '현금이 모자랍니다', r: '추가 자금을 넣었습니다.', fx: [{ op: 'inv', act: 'rescue', i: step.ref, add }] }];
+  }
   return { id: 'inv_out_' + t.id, label: '투자 결과 · ' + t.name, who: t.outcome.who, bg: t.emoji, lines, choices };
 }
 const lossK = (id) => ({ newbiz: 0.7, overseas: 0.6, mna: 0.5, startup: 1, logistics: 0.4, smart: 0.3 }[id]);
@@ -101,16 +113,16 @@ function apply(S, x, o, X) {
     S.st.invTrust = clamp(S.st.invTrust - 0.02, 0.5, 1.5);
     if (t.id !== 'startup' && t.id !== 'mna') ops.iaToPPE(S, paid - loss); // 남은 것은 설비로
     if (t.id === 'overseas') S.flags.export = S.week + 24;
-    if (t.id === 'mna') addLine(S, true);
+    if (t.id === 'mna') { addLine(S, true); X.lookNote = '인수한 공장은 남음'; }
     return;
   }
-  const g = o === 'good' ? 1 : 0.45;
+  const g = o === 'good' ? 0.8 : 0.4; // 6판 맞춤: 성공이 회사에 얹히는 크기를 1 → 0.8로
   S.st.bankTrust = clamp(S.st.bankTrust + 0.02 * g, 0.5, 1.5);
   switch (t.id) {
-    case 'newbiz': ops.iaToPPE(S, paid); addProduct(S, 'robot', (o === 'good' ? 1 : 0.55) * k); break;
+    case 'newbiz': ops.iaToPPE(S, paid); addProduct(S, 'robot', (o === 'good' ? 0.8 : 0.45) * k); break;
     case 'overseas': ops.iaToPPE(S, paid); S.flags.export = 1e9; S.st.reach = clamp(S.st.reach + 0.12 * g * k, 0.5, 4); shows.push('해외 판로 +' + num(12 * g * k) + '%'); break;
     case 'mna': addLine(S, false); perm('mat', 1 - 0.06 * g); shows.push('원자재값 −' + num(6 * g * k) + '%(계속)'); break;
-    case 'startup': { const m = o === 'good' ? 3.5 : 1.1, got = ops.exitInv(S, paid, paid * m); shows.push('지분 매각 ' + eok(got)); if (o === 'good') S.st.tech = clamp(S.st.tech + 0.04, 0.5, 3); break; }
+    case 'startup': { const m = o === 'good' ? 2.5 : 1.1, got = ops.exitInv(S, paid, paid * m); shows.push('지분 매각 ' + eok(got)); if (o === 'good') S.st.tech = clamp(S.st.tech + 0.04, 0.5, 3); break; }
     case 'logistics': ops.iaToPPE(S, paid); perm('arSlow', 1 - 0.15 * g); perm('price', 1 + 0.02 * g); S.st.reach = clamp(S.st.reach + 0.04 * g * k, 0.5, 4); shows.push('대금 회수 빨라짐 · 직판 마진'); break;
     case 'smart': ops.iaToPPE(S, paid); perm('proc', 1 - 0.12 * g); if (o === 'good') S.flags.maint = 1e9; shows.push('가공비 −' + num(12 * g * k) + '%(계속)'); break;
     default: break;
@@ -148,9 +160,13 @@ function act(S, f, X) {
     const add = ops.invest(S, f.add); x.paid += add;
     x.out = E.rnd(S) < 0.4 ? 'mid' : 'bad';
     X.shows.push(x.out === 'mid' ? '살렸습니다(보통)' : '살리지 못했습니다');
-    X.text = x.out === 'mid' ? '추가 자금이 통했습니다. 보통 수준까지 올라왔습니다.' : '추가 자금도 소용없었습니다. 손실로 정리합니다.';
+    X.text = x.out === 'mid' ? '추가 자금이 통했습니다. 보통 수준까지 올라왔습니다.' : '추가 자금도 소용없었습니다. 손상 손실로 반영합니다.';
   }
-  if (f.act === 'sellout') { const got = ops.exitInv(S, x.paid, x.paid * 0.85); X.shows.push('회수 ' + eok(got)); x.stage = 'done'; x.res = 'sold'; E.mark(S, '투자 정리: ' + t.name + ' (' + eok(got) + ' 회수)'); X.anims.push({ a: 'invest', e: t.emoji, mode: 'mid', s: '정리 · ' + eok(got) + ' 회수' }); return; }
+  if (f.act === 'sellout') { const got = ops.exitInv(S, x.paid, x.paid * 0.85); X.shows.push('회수 ' + eok(got)); x.stage = 'done'; x.res = 'sold'; E.mark(S, '투자 정리: ' + t.name + ' (' + eok(got) + ' 회수)'); X.anims.push({ a: 'invest', e: t.emoji, mode: 'sold', s: '중도 정리 · ' + eok(got) + ' 회수' }); return; }
+  if (f.act === 'hold') { // 스타트업 보통: 12주 더 들고 가서 한 번 더 본다(한 번만)
+    x.held = true; x.stage = 'settle'; x.due = S.week + 12; const r = E.rnd(S); x.out = r < 0.25 ? 'good' : r < 0.6 ? 'mid' : 'bad';
+    X.anims.push({ a: 'invest', e: t.emoji, mode: 'review', s: '12주 더 지켜봄' }); E.mark(S, '스타트업 지분 더 보유'); return;
+  }
   // settle(또는 rescue 뒤): 결과 반영
   apply(S, x, x.out, X);
   if (f.pr && x.out === 'good') { S.st.invTrust = clamp(S.st.invTrust + 0.03, 0.5, 1.5); S.st.brand = clamp(S.st.brand + 0.01, 0.5, 3); }
@@ -164,7 +180,7 @@ function progress(S) {
   return active(S).map((x) => {
     const t = typeOf(x.type), total = t.wReview + t.wSettle;
     const done = x.stage === 'review' ? S.week - x.start : t.wReview + (S.week - x.go);
-    return { emoji: x.emoji, name: x.name, pct: clamp(done / total, 0.02, 1), stage: x.stage === 'review' ? '실사 · ' + (x.due <= S.week ? '평가 나옴' : (x.due - S.week) + '주 뒤') : '안착 · ' + Math.max(0, x.due - S.week) + '주 뒤 결과', paid: x.paid };
+    return { emoji: x.emoji, name: x.name, pct: clamp(done / total, 0.02, 1), stage: x.stage === 'review' ? '실사 · ' + (x.due <= S.week ? '평가 나옴' : (x.due - S.week) + '주 뒤') : (x.type === 'startup' ? '회수 대기 · ' : '안착 · ') + Math.max(0, x.due - S.week) + '주 뒤 결과', paid: x.paid };
   });
 }
 // 이사회 점수: 올해 손상 수와 무리한 투자(진행 중 투자액이 자기자본의 절반을 넘음)

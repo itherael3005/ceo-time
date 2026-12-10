@@ -191,6 +191,11 @@ console.log('== 5. 신규 투자');
       S.invs[i].out = o;
       const ci = o === 'good' ? (how.pr ? 0 : 1) : o === 'mid' ? (how.sell ? 1 : 0) : (how.rescue ? 1 : 0);
       step({ t: 'scene', kind: 'invest', id: 'outcome', ref: i }, ci);
+      if (S.invs[i].stage === 'settle' && S.invs[i].held) { // 스타트업 '더 들고 간다' → 12주 뒤 다시 결과(이번엔 '지금 판다'만)
+        S.invs[i].out = 'mid'; const v2 = A.render(S, { t: 'scene', kind: 'invest', id: 'outcome', ref: i });
+        ok(v2.choices.length === 1, '스타트업 두 번째 보통에 더 들고 가기가 또 나옴');
+        step({ t: 'scene', kind: 'invest', id: 'outcome', ref: i }, 0);
+      }
       ok(S.invs[i].stage === 'done', `투자 ${t.id}/${o}: 안 끝남`);
       ok(!E.bsErrors(S).length && S.bal.ia >= 0, `투자 ${t.id}/${o}: 장부 ${E.bsErrors(S).join(',')} ia ${S.bal.ia}`);
       S.flow = { k: 'run', q: [] }; for (let g = 0; g < 14; g++) E.advanceWeek(S); // 주·월·분기 검산을 지나게

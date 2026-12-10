@@ -323,6 +323,7 @@ D.choose = function (S, idx) {
   if (Math.abs(dv) >= 1) changes.push({ t: '회사 가치', v: (dv > 0 ? '+' : '') + num(dv) + '억', bad: dv < 0 });
   // 쌓이는 상태의 전→후(라인·직원·제품·거래처·기술 단계)
   const look1 = E.look(S), lk = lookDiff(look0, look1);
+  if (X.lookNote) for (const c of lk) if (c.t === '라인') c.t = X.lookNote + ' · 라인'; // 실패인데 라인이 늘면 까닭을 붙인다
   for (const c of lk) changes.unshift(c);
   for (const s of shows) changes.push({ t: s, v: '', bad: /−|손실|폐기|▼|악화/.test(s) });
   const title = step.kind === 'event' ? '급한 보고' : step.kind === 'forecast' ? '대비' : (step.label || def.label || '');

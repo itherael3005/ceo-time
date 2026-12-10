@@ -214,7 +214,8 @@ function reportHTML(r, withNext) {
     ['판매관리비', '-' + eok(pl.sga), ''],
     S2('영업이익', eok(pl.ebit), eok(r.prev.ebit)),
     ['이자', '-' + eok(pl.intx), ''],
-    ['기타 수익', eok(pl.other), ''],
+    ...(pl.d && pl.d.impair ? [['투자 손상', '-' + eok(pl.d.impair), '']] : []), // 손상은 따로 한 줄, 나머지 기타 손익은 부호에 맞는 이름으로
+    [pl.other + ((pl.d && pl.d.impair) || 0) < 0 ? '기타 손실' : '기타 수익', eok(pl.other + ((pl.d && pl.d.impair) || 0)), ''],
     ['세금', '-' + eok(pl.tax), ''],
     S2('순이익', eok(pl.ni), eok(r.prev.ni)),
   ])}</table></div>`;
