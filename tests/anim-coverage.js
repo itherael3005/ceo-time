@@ -1,4 +1,4 @@
-﻿// 과정 장면 붙는 선택 목록: 모든 장면의 모든 선택(성공·실패 갈래)을 복제본에 적용해 과정 장면이 생기는지 센다.
+// 과정 장면 붙는 선택 목록: 모든 장면의 모든 선택(성공·실패 갈래)을 복제본에 적용해 과정 장면이 생기는지 센다.
 // node tests/anim-coverage.js [상세]
 const CEO = require('./load.js'); const E = CEO.engine, D = CEO.director, A = D.api, d = CEO.data;
 const all = [];

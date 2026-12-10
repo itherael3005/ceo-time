@@ -98,6 +98,7 @@ function lookCard() {
   h += row('제품', S.prod.map((p) => `<em>${p.emoji}</em>`).join(''), `${L.prod}개`, 'prod');
   h += row('판로', shops, `거래처 ${L.cust}곳`, 'cust');
   h += row('기술', lv, `${L.lv}단계`, 'lv');
+  for (const x of C.invest.progress(S)) h += `<div class="lrow inv"><span class="lk">투자</span><span class="li"><em>${x.emoji}</em><b class="ivn">${esc(x.name)}</b></span><span class="lv"><small>${esc(x.stage)}</small></span><span class="ivb"><b style="width:${Math.round(x.pct * 100)}%"></b></span></div>`;
   return h + '</div>';
 }
 function tileStatus(id) {
@@ -202,8 +203,8 @@ function reportHTML(r, withNext) {
 <span style="color:#A9B6C0">배수는 매출 성장률 ${num(v.growth)}%와 시장 국면(${E.K.phaseName[r.phase]}), 투자자 신뢰에 따라 달라집니다. 게임 안의 값입니다.</span></div></div>`;
   h += `<div class="panel"><h4>내 지분 가치</h4><table class="t"><tr><td>내 지분</td><td>${num(r.stake * 100)}%</td><td class="${r.stake < r.prev.stake ? 'dn' : 'up'}">${r.prev.stake ? (r.stake >= r.prev.stake ? '+' : '') + num((r.stake - r.prev.stake) * 100) + '%p' : ''}</td></tr><tr class="sum"><td>내 지분 가치</td><td>${eok(r.myValue)}</td><td class="${dm < 0 ? 'dn' : 'up'}">${sgn(dm)}</td></tr></table></div>`;
   if (r.look && r.prev && r.prev.look) {
-    const a = r.prev.look, b = r.look, rows = [['라인', 'lines', '개'], ['직원', 'head', '명'], ['제품', 'prod', '개'], ['거래처', 'cust', '곳'], ['기술', 'lv', '단계']];
-    h += `<div class="panel"><h4>지난 분기 대비 달라진 것</h4><table class="t">${rows.map(([n, k, u]) => { const x = b[k] - a[k]; return `<tr><td>${n}</td><td>${num(a[k])} → ${num(b[k])}${u}</td><td class="${x > 0 ? 'up' : x < 0 ? 'dn' : ''}">${x ? (x > 0 ? '+' : '') + num(x) : '그대로'}</td></tr>`; }).join('')}</table></div>`;
+    const a = r.prev.look, b = r.look, rows = [['라인', 'lines', '개'], ['직원', 'head', '명'], ['제품', 'prod', '개'], ['거래처', 'cust', '곳'], ['기술', 'lv', '단계'], ['진행 중 투자', 'inv', '건']];
+    h += `<div class="panel"><h4>지난 분기 대비 달라진 것</h4><table class="t">${rows.map(([n, k, u]) => { const x = (b[k] || 0) - (a[k] || 0); return `<tr><td>${n}</td><td>${num(a[k] || 0)} → ${num(b[k] || 0)}${u}</td><td class="${x > 0 ? 'up' : x < 0 ? 'dn' : ''}">${x ? (x > 0 ? '+' : '') + num(x) : '그대로'}</td></tr>`; }).join('')}</table></div>`;
   }
   const pl = r.pl;  h += `<div class="panel"><h4>분기 손익</h4><table class="t"><tr><th></th><th>이번 분기</th><th>지난 분기</th></tr>${tableRows([
     ['매출', eok(pl.rev), eok(r.prev.rev)],
@@ -223,7 +224,7 @@ function reportHTML(r, withNext) {
 <tr><td>현금</td><td>${eok(b.cash)}${dd(b.cash, b0.cash)}</td><td>빌린 돈</td><td>${eok(b.debt)}${dd(b.debt, b0.debt)}</td></tr>
 <tr><td>받을 돈</td><td>${eok(b.ar)}${dd(b.ar, b0.ar)}</td><td>줄 돈</td><td>${eok(b.ap)}${dd(b.ap, b0.ap)}</td></tr>
 <tr><td>재고</td><td>${eok(b.inv)}${dd(b.inv, b0.inv)}</td><td>자본</td><td>${eok(b.equity)}</td></tr>
-<tr><td>설비</td><td>${eok(b.ppe)}${dd(b.ppe, b0.ppe)}</td><td></td><td></td></tr>
+<tr><td>설비</td><td>${eok(b.ppe)}${dd(b.ppe, b0.ppe)}</td><td></td><td></td></tr>${b.ia || b0.ia ? `<tr><td>투자 자산</td><td>${eok(b.ia || 0)}${dd(b.ia || 0, b0.ia || 0)}</td><td></td><td></td></tr>` : ''}
 <tr class="sum"><td>자산 합계</td><td>${eok(b.assets)}</td><td>부채+자본</td><td>${eok(b.liab + b.equity)}</td></tr></table>
 <div style="font-size:11px;color:#9FD9C5;margin-top:5px">${b.assets === b.liab + b.equity ? '✓ 자산 = 부채 + 자본 (맞음)' : '✗ 불일치'}</div></div>`;
   const cf = r.cf, d = cf.d;
@@ -276,8 +277,8 @@ function ovLedger() {
   const eq = b.capital + b.re + E.ni(q);
   let h = `<div class="h3">장부</div><div class="sub">지금 이 순간의 재무상태 (분기 성적표는 석 달마다)</div>`;
   h += `<div class="panel"><h4>재무상태표 (현재)</h4><table class="t"><tr><th>자산</th><th></th><th>부채·자본</th><th></th></tr>
-<tr><td>현금</td><td>${eok(b.cash)}</td><td>빌린 돈</td><td>${eok(b.debt)}</td></tr><tr><td>받을 돈</td><td>${eok(b.ar)}</td><td>줄 돈</td><td>${eok(b.ap)}</td></tr><tr><td>재고</td><td>${eok(b.inv)}</td><td>자본</td><td>${eok(eq)}</td></tr><tr><td>설비</td><td>${eok(b.ppe)}</td><td></td><td></td></tr>
-<tr class="sum"><td>합계</td><td>${eok(b.cash + b.ar + b.inv + b.ppe)}</td><td>합계</td><td>${eok(b.ap + b.debt + eq)}</td></tr></table></div>`;
+<tr><td>현금</td><td>${eok(b.cash)}</td><td>빌린 돈</td><td>${eok(b.debt)}</td></tr><tr><td>받을 돈</td><td>${eok(b.ar)}</td><td>줄 돈</td><td>${eok(b.ap)}</td></tr><tr><td>재고</td><td>${eok(b.inv)}</td><td>자본</td><td>${eok(eq)}</td></tr><tr><td>설비</td><td>${eok(b.ppe)}</td><td></td><td></td></tr>${b.ia ? `<tr><td>투자 자산</td><td>${eok(b.ia)}</td><td></td><td></td></tr>` : ''}
+<tr class="sum"><td>합계</td><td>${eok(b.cash + b.ar + b.inv + b.ppe + (b.ia || 0))}</td><td>합계</td><td>${eok(b.ap + b.debt + eq)}</td></tr></table></div>`;
   h += `<div class="panel"><h4>이번 분기 누적 손익</h4><table class="t"><tr><td>매출</td><td>${eok(q.rev)}</td></tr><tr><td>매출원가</td><td>-${eok(q.cogs)}</td></tr><tr><td>판매관리비</td><td>-${eok(q.sga)}</td></tr><tr class="sum"><td>영업이익</td><td>${eok(q.rev - q.cogs - q.sga)}</td></tr></table></div>`;
   h += `<div class="panel"><h4>제품</h4><table class="t"><tr><th></th><th>가격</th><th>재고(개)</th></tr>${S.prod.map((p) => `<tr><td>${p.emoji} ${esc(p.name)}</td><td>${num(E.priceNow(S, p))}천원</td><td>${p.units.toLocaleString('ko-KR')}</td></tr>`).join('')}</table></div>`;
   h += `<div class="panel"><h4>경영 수치</h4><table class="t"><tr><td>브랜드 / 판로 / 기술력</td><td>${S.st.brand.toFixed(2)} / ${S.st.reach.toFixed(2)} / ${S.st.tech.toFixed(2)}</td></tr><tr><td>직원 사기</td><td>${Math.round(S.st.morale)}</td></tr><tr><td>외상 기간 / 안전 재고</td><td>${S.p.arDays}일 / ${S.p.safetyWk}주</td></tr><tr><td>공장 가동률(지난주)</td><td>${Math.round((S.lastUtil || 0) * 100)}%</td></tr><tr><td>은행 대출 여유</td><td>${eok(E.creditRoom(S))}</td></tr></table></div>`;

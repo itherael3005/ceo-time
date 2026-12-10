@@ -39,7 +39,7 @@ for (const v0 of variants(11)) {
       if (!c.enabled) continue;
       for (const branch of [0, 1, 2]) { // 확률 선택지는 두 갈래를 다 본다
         const T = JSON.parse(JSON.stringify(S)); T.flow = { k: 'scene', step, q: [] };
-        const def = A.sceneDef(step); const ch = def.choices[c.i];
+        const def = A.sceneDef(step, S); const ch = def.choices[c.i];
         if (ch.p === undefined && branch > 0) continue;
         if (ch.p !== undefined) { // 난수를 갈래에 맞게 고정
           if (branch === 0) T.rng = findRng(T, true, ch, step); else if (branch === 1) T.rng = findRng(T, false, ch, step); else continue;
@@ -54,7 +54,7 @@ for (const v0 of variants(11)) {
   }
 }
 function findRng(S, wantYes, ch, step) { // 첫 난수가 성공/실패가 되는 상태를 찾는다
-  const V = A.buildV(S); const def = A.sceneDef(step); const vv = Object.assign({}, V); if (def.vars) for (const k of Object.keys(def.vars)) vv[k] = A.ev(def.vars[k], vv);
+  const V = A.buildV(S); const def = A.sceneDef(step, S); const vv = Object.assign({}, V); if (def.vars) for (const k of Object.keys(def.vars)) vv[k] = A.ev(def.vars[k], vv);
   const p = Math.max(0, Math.min(1, A.ev(ch.p, vv) - (S.st.energy < 25 ? 0.1 : 0)));
   for (let r = 1; r < 5000; r++) { const T = { rng: r }; const x = E.rnd(T); if ((x < p) === wantYes) return r; }
   return S.rng;
@@ -160,7 +160,7 @@ for (const ci of [0, 1, 2]) {
 { // 파산: 적자 회사가 현금이 바닥나면 은행 한도·구제 투자 모두 막혀 파산(3판 현금 압박)
   const S = E.newGame(77); D.start(S); toHq(S);
   S.qh.slice(-4).forEach((q) => { q.ebit = -3000; q.ni = -3000; });
-  S.st.bankTrust = 0.5; E.post(S, [['sga', 30000], ['cash', -30000]], 'opex');
+  S.st.bankTrust = 0.5; S.p.bailouts = 1; E.post(S, [['sga', 30000], ['cash', -30000]], 'opex'); // 구제 투자를 이미 한 번 받은 적자 회사
   S.flow = { k: 'run', q: [{ t: 'endWeek' }] }; D.pop(S);
   ok(S.over && S.over.kind === 'bankrupt', '적자·한도 바닥 회사가 파산하지 않음 (' + (S.over && S.over.kind) + ')');
   ok(!E.bsErrors(S).length, '파산 장부 불일치');
@@ -169,6 +169,35 @@ for (const ci of [0, 1, 2]) {
   const S = bigCo(55); toHq(S);
   const X = { shows: [], anims: [], text: null }; Cp.act(S, { op: 'sell', mul: 1.25 }, X);
   ok(S.over.kind === 'sold' && S.me.cash > 0 && Cp.ending(S).wealth === S.me.cash, '매각 엔딩 계산');
+}
+// ---- 5) 신규 투자: 종류 6 × (현금·대출·반) × 결과(성공·보통·실패, 알림·정리·살리기) — 장부·현금흐름 두 방식 검산이 분기 마감까지 맞는지
+console.log('== 5. 신규 투자');
+{
+  const IV = CEO.invest; let runs = 0;
+  const goA = ['go', 'go', 'go'], ways = [{ k: 1 }, { k: 1, loan: true }, { k: 0.5 }];
+  const ends = [['good', { pr: true }], ['good', {}], ['mid', {}], ['mid', { sell: true }], ['bad', {}], ['bad', { rescue: true }]];
+  for (const t of CEO.data.invest) for (const w of ways) for (const [o, how] of ends) {
+    try {
+      const S = E.newGame(700 + runs); D.start(S); toHq(S);
+      E.post(S, [['cash', 80000], ['other', -80000]], 'othop'); S.st.bankTrust = 1.5;
+      S.pitch = { type: t.id, A: IV.amountOf(S, t), week: S.week, alt: 0 };
+      const X = () => ({ shows: [], anims: [], text: null });
+      const step = (s, idx) => { S.flow = { k: 'scene', step: s, q: [] }; const v = A.render(S, s); ok(!/\{|\}|undefined|NaN/.test(v.text + v.choices.map((c) => c.t + c.s).join('')), `투자 글 ${t.id} ${s.id} [${v.text}]`); return D.choose(S, idx); };
+      step({ t: 'scene', kind: 'invest', id: 'pitch' }, 0);
+      const i = S.invs.length - 1; S.invs[i].grade = 'B';
+      const gi = w.loan ? 1 : w.k < 1 ? 2 : 0;
+      if (!step({ t: 'scene', kind: 'invest', id: 'review', ref: i }, gi)) { runs++; continue; } // 한도가 모자라 고를 수 없는 갈래(대출 인수 등)
+      ok(S.invs[i].stage === 'settle' && S.invs[i].paid > 0, `투자 ${t.id}: 집행 안 됨`);
+      S.invs[i].out = o;
+      const ci = o === 'good' ? (how.pr ? 0 : 1) : o === 'mid' ? (how.sell ? 1 : 0) : (how.rescue ? 1 : 0);
+      step({ t: 'scene', kind: 'invest', id: 'outcome', ref: i }, ci);
+      ok(S.invs[i].stage === 'done', `투자 ${t.id}/${o}: 안 끝남`);
+      ok(!E.bsErrors(S).length && S.bal.ia >= 0, `투자 ${t.id}/${o}: 장부 ${E.bsErrors(S).join(',')} ia ${S.bal.ia}`);
+      S.flow = { k: 'run', q: [] }; for (let g = 0; g < 14; g++) E.advanceWeek(S); // 주·월·분기 검산을 지나게
+      runs++;
+    } catch (e) { ok(false, `투자 ${t.id}/${o}: ${e.stack}`); }
+  }
+  console.log('투자 경로', runs, '가지 장부 검사 통과');
 }
 console.log(fails ? `\n실패 ${fails}건` : '\n모든 시험 통과');
 process.exit(fails ? 1 : 0);

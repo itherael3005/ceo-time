@@ -195,6 +195,32 @@ const SC = {
       nod(s.who, t); showChip(s.c, t);
     },
   },
+  // 신규 투자: 실사(돋보기가 대상 위를 훑음) · 집행(동전이 회사에서 대상으로) · 결과(성공은 반짝, 보통은 끄덕, 실패는 흔들리고 📉)
+  invest: {
+    cap0: (o) => ({ review: '실사팀이 들여다보는 중…', pay: '돈을 보내는 중…', good: '결과를 받아 보는 중…', mid: '결과를 받아 보는 중…', bad: '결과를 받아 보는 중…' }[o.mode]),
+    cap1: (o) => ({ review: '실사 시작', pay: '집행 완료', good: '성공', mid: '보통', bad: '실패 · 손상' }[o.mode]),
+    setup(L, o) {
+      const co = emoji(L, '🏢', 52); at(co, 16, 102);
+      const tg = emoji(L, o.e || '💼', 60); at(tg, 60, 100);
+      const s = { co, tg, who: person(L, o.who), c: chip(L, o.s || '', o.mode === 'bad'), coins: [], fx: [] };
+      if (o.mode === 'pay') for (let i = 0; i < 6; i++) s.coins.push(emoji(L, '🪙', 22));
+      if (o.mode === 'review') s.lens = emoji(L, '🔍', 34);
+      if (o.mode === 'good') for (let i = 0; i < 6; i++) s.fx.push(emoji(L, '✨', 20));
+      if (o.mode === 'bad') s.down = emoji(L, '📉', 34);
+      return s;
+    },
+    frame(t, s, o) {
+      if (o.mode === 'pay') s.coins.forEach((c, i) => { const k = seg(t, 0.05 + i * 0.1, 0.35 + i * 0.1); at(c, lerp(16, 60, k), 96 - Math.sin(k * Math.PI) * 30, 1, k > 0 && k < 0.98 ? 1 : 0); });
+      let sc = 1, r = 0;
+      if (o.mode === 'pay') sc = 1 + 0.12 * seg(t, 0.4, 0.8);
+      if (o.mode === 'review') at(s.lens, 60 + Math.sin(t * Math.PI * 4) * 9, 92 + Math.cos(t * Math.PI * 4) * 7, 1, 1);
+      if (o.mode === 'good') { sc = 1 + 0.25 * seg(t, 0.3, 0.6); s.fx.forEach((f, i) => { const a = i / 6 * Math.PI * 2 + t * 3, d = 40 * seg(t, 0.35, 0.8); at(f, 60 + Math.cos(a) * d / 3.6, 100 + Math.sin(a) * d, 1, seg(t, 0.35, 0.5)); }); }
+      if (o.mode === 'mid') r = Math.sin(t * Math.PI * 6) * 6 * seg(t, 0.2, 0.5);
+      if (o.mode === 'bad') { r = Math.sin(t * 60) * 10 * (1 - seg(t, 0.4, 0.7)); sc = 1 - 0.15 * seg(t, 0.4, 0.8); at(s.down, 72, 72, 1, seg(t, 0.45, 0.6)); }
+      at(s.tg, 60, 100, sc, o.mode === 'bad' ? 1 - 0.4 * seg(t, 0.5, 0.9) : 1, r);
+      nod(s.who, t); showChip(s.c, t);
+    },
+  },
   bell: {
     dur: 2900, cap0: () => '개장 종이 울립니다…', cap1: (o) => '시초가 ' + Number(o.open).toLocaleString('ko-KR') + '원',
     setup(L, o) {

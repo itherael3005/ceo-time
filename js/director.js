@@ -92,6 +92,7 @@ function applyFx(S, fx, V, X) {
     const val = (k) => ev(f[k], V);
     switch (f.op) {
       case 'ipo': case 'board': case 'sell': C.corp.act(S, f, X); break;
+      case 'inv': C.invest.act(S, f, X); break;
       case 'convert': { const x = ops.convert(S, M(val('amt')), val('pct')); if (x) { shows.push('빚 ' + eok(x) + ' → 주식'); E.mark(S, '전환사채 ' + eok(x) + ' 주식 전환'); X.anims.push({ a: 'stamp', t: '전환', s: '빚 ' + eok(x) + ' → 주식' }); } break; }
       case 'dividend': { const x = ops.dividend(S, M(val('amt'))); if (x) { shows.push('배당 ' + eok(x)); X.anims.push({ a: 'stamp', t: '배당', s: '배당 ' + eok(x) }); } break; }
       case 'renew': { // 가장 오래된 라인을 새것으로
@@ -173,13 +174,14 @@ const D = C.director = {};
 const DATA = () => C.data;
 
 function placeOf(id) { return DATA().places.find((p) => p.id === id); }
-function sceneDef(step) {
+function sceneDef(step, S) { // S 는 그때그때 만드는 장면(신규 투자)에만 필요
   const d = DATA();
   if (step.kind === 'place') { const pl = placeOf(step.place); return pl.scenes.find((s) => s.id === step.id) || pl.idle; }
   if (step.kind === 'decision') return d.decisions.find((s) => s.id === step.id);
   if (step.kind === 'event') return d.events.find((e) => e.id === step.id).scene;
   if (step.kind === 'forecast') return step.def;
   if (step.kind === 'ipo' || step.kind === 'board') return d.corp.find((s) => s.id === step.id);
+  if (step.kind === 'invest') return C.invest.def(S, step);
   throw new Error('모르는 장면 종류');
 }
 
@@ -251,7 +253,7 @@ function renderLines(lines, V, salt) {
 function energyPenalty(S) { return S.st.energy < 25 ? 0.10 : 0; }
 
 function render(S, step) {
-  const def = sceneDef(step);
+  const def = sceneDef(step, S);
   const V0 = buildV(S);
   const V = Object.assign({}, V0);
   if (def.vars) for (const k of Object.keys(def.vars)) V[k] = ev(def.vars[k], V);
@@ -283,7 +285,7 @@ function renderForecast(S, step, V) {
 // ---------- 선택 처리 ----------
 D.choose = function (S, idx) {
   const fl = S.flow; if (fl.k !== 'scene') return null;
-  const step = fl.step, def = sceneDef(step);
+  const step = fl.step, def = sceneDef(step, S);
   const V0 = buildV(S); const V = Object.assign({}, V0);
   if (def.vars && step.kind !== 'forecast') for (const k of Object.keys(def.vars)) V[k] = ev(def.vars[k], V);
   const ch = def.choices[idx];
@@ -486,6 +488,8 @@ D.startWeek = function (S) {
   if (w % 4 === 0) {
     const q = pre.concat([{ t: 'report' }]);
     if (annual) q.push({ t: 'scene', kind: 'board', id: S.pub ? 'agm' : 'board' });
+    const pitch = C.invest.maybePitch(S); if (pitch) q.push(pitch); // 신규 투자 안건(확률)
+    q.push(...C.invest.dueSteps(S));
     const items = buildForecast(S);
     if (items.length) q.push(forecastStep(S, items));
     for (const dd of pickDecisions(S, 2)) q.push({ t: 'scene', kind: 'decision', id: dd.id, label: '임원 회의 · ' + dd.label });
@@ -513,6 +517,7 @@ D.chooseTile = function (S, placeId) {
     q.push({ t: 'scene', kind: 'place', place: placeId, id: sc.id, label: pl.name });
   }
   S.st.energy = clamp(S.st.energy - (placeId === 'rest' ? 0 : 5), 0, 100);
+  q.push(...C.invest.dueSteps(S)); // 진행 중 투자의 실사·안착 결과
   // 앞선 선택이 돌아오는 '이어지는 사건'
   const V0 = buildV(S);
   for (const x of S.later.filter((x) => x.week <= S.week)) {

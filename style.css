@@ -139,3 +139,7 @@ table.t td.lg{width:52%;line-height:1.35}
 /* 과정 장면이 도는 동안 카드를 키우고 결과 글은 가렸다가 끝나면 보인다 */
 .stage{transition:height .25s}.stage.busy{height:250px}
 #main .res,#main .stage~.btn,#main .dlg{transition:opacity .3s}#main.playing .res,#main.playing .stage~.btn,#main.playing .dlg{opacity:0;pointer-events:none}
+/* 6판(B): 진행 중 투자 — 이름과 남은 주는 한 줄, 막대는 그 아래 전체 폭 */
+.lrow.inv{row-gap:4px}.lrow.inv .ivn{font-size:12px;font-weight:700;color:#F4F1EA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lrow.inv .lv small{font-weight:500;color:#A9B6C0;font-size:10.5px}
+.ivb{grid-column:2/4;height:7px;border-radius:4px;background:#2B3D4C;overflow:hidden}.ivb b{display:block;height:100%;background:#9EC5DC;border-radius:4px}

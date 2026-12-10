@@ -9,7 +9,7 @@ const K = {
   baseRate: 0.052, payroll: 55, mfgFixed: 50, capBase: 23000, mfgPerSlot: 50 / 21000,
   adLv: [10, 25, 40, 60, 90], rndLv: [8, 25, 40, 60],
   season: [0.92, 0.90, 0.95, 1.0, 1.0, 0.97, 0.95, 0.98, 1.05, 1.06, 1.12, 1.10],
-  phaseDem: { boom: 1.07, normal: 1.0, bust: 0.86 }, // 3판: 불황 분기 판매 −14%(2판 −10%)
+  phaseDem: { boom: 1.07, normal: 1.0, bust: 0.88 }, // 불황 분기 판매 −12%(2판 −10%, 3판 −14%, 6판에서 신규 투자와 함께 맞춤)
   phaseMult: { boom: 1.2, normal: 1.0, bust: 0.72 },
   phaseName: { boom: '호황', normal: '보통', bust: '불황' },
   mktGrowth: 0.03,
@@ -19,7 +19,7 @@ const K = {
   // 3판: 상장 문턱과 현금 압박(게임 값)
   list: { val: 600000, stake: 0.25, growth: 5 }, // 상장 추진: 회사 가치 6,000억 + 지분 25% + 매출 성장 5% (+ 세전이익·자기자본·흑자·버틸 달)
   rescueTrust: 0.12,   // 긴급 대출 한 번마다 은행 신뢰 −0.12
-  bailoutMax: 1,       // 구제 투자는 한 회사에 한 번뿐
+  bailoutMax: 2,       // 구제 투자는 한 회사에 두 번까지(6판: 신규 투자로 현금이 더 흔들려 1→2)
   bailoutVal: 300000,  // 적자 회사라도 회사 가치 3,000억 이상이면 구제 투자를 받음
   // 4판: 눈에 보이는 회사 상태(게임 값)
   lineSlots: 4600, buildWeeks: 4, oldWeeks: 300, headBase: 150, custBase: 30,
@@ -60,7 +60,7 @@ function newPer(S) {
   return {
     pl: { rev: 0, cogs: 0, sga: 0, intx: 0, other: 0, tax: 0 },
     cf: { cust: 0, supp: 0, opex: 0, int: 0, tax: 0, othop: 0, capex: 0, debt: 0, equity: 0 },
-    d: {}, dep: 0, start: Object.assign({}, S.bal), sold: {}, missed: {}, units: {},
+    d: {}, dep: 0, imp: 0, start: Object.assign({}, S.bal), sold: {}, missed: {}, units: {},
   };
 }
 const eachPer = (S, f) => { for (const k of ['w', 'm', 'q']) f(S.per[k]); };
@@ -71,7 +71,7 @@ function post(S, lines, tag) {
   for (const l of lines) { if (!Number.isInteger(l[1])) throw new Error('정수가 아닌 금액 ' + JSON.stringify(lines)); s += l[1]; }
   if (s !== 0) throw new Error('차대가 맞지 않음 ' + JSON.stringify(lines));
   for (const [a, x] of lines) {
-    if (a === 'cash' || a === 'ar' || a === 'inv' || a === 'ppe') S.bal[a] += x;
+    if (a === 'cash' || a === 'ar' || a === 'inv' || a === 'ppe' || a === 'ia') S.bal[a] += x;
     else if (a === 'ap' || a === 'debt' || a === 'capital' || a === 're') S.bal[a] -= x;
     else if (PLACC[a] !== undefined) eachPer(S, (p) => { p.pl[a] += PLACC[a] * x; });
     else throw new Error('모르는 계정 ' + a);
@@ -95,6 +95,7 @@ const PRODUCTS = {
   fryer: { id: 'fryer', name: '미니 에어프라이어', emoji: '🍟', price: 80, ref: 80, mat: 42, proc: 11, slot: 1, base: 10000, eps: 3.0 },
   vac: { id: 'vac', name: '무선 핸디 청소기', emoji: '🧹', price: 150, ref: 150, mat: 85, proc: 20, slot: 2.5, base: 3000, eps: 3.5 },
   fan: { id: 'fan', name: '스마트 서큘레이터', emoji: '🌀', price: 110, ref: 110, mat: 60, proc: 14, slot: 1.8, base: 2200, eps: 3.2 },
+  robot: { id: 'robot', name: '주방 로봇', emoji: '🍳', price: 180, ref: 180, mat: 95, proc: 25, slot: 3, base: 1500, eps: 3.3 },
   hum: { id: 'hum', name: '살균 가습기', emoji: '💧', price: 95, ref: 95, mat: 50, proc: 12, slot: 1.5, base: 2600, eps: 3.1 },
 };
 
@@ -103,7 +104,7 @@ function newGame(seed, opt) {
   const S = {
     v: 2, seed: seed >>> 0, rng: (seed >>> 0) ^ 0x9E3779B9, week: 0,
     co: { n: opt.n || 1, name: opt.name || '한결전자', startWeek: 0 },
-    bal: { cash: 0, ar: 0, inv: 0, ppe: 0, ap: 0, debt: 0, capital: 0, re: 0 },
+    bal: { cash: 0, ar: 0, inv: 0, ppe: 0, ia: 0, ap: 0, debt: 0, capital: 0, re: 0 }, // ia: 투자·인수 자산(영업권 포함)
     prod: [clone(PRODUCTS.fryer), clone(PRODUCTS.vac)],
     sh: { total: 1000000, mine: 560000 },
     cap: K.capBase,
@@ -153,6 +154,7 @@ function migrate(S) {
   S.counters.board = S.counters.board || { votes: 0, fails: 0 };
   S.counters.seenIds = S.counters.seenIds || {};
   S.mile = S.mile || 0;
+  S.bal.ia = S.bal.ia || 0; S.invs = S.invs || []; // 6판(B): 신규 투자
   S.idx = S.idx || { cpi: 1, mat: 1, inf: 0.025, lock: null, cpiY: 1 }; // 옛 저장은 1.0에서 시작
   if (!S.lines) { // 2·3판 저장: 지금 생산 칸을 기존 라인으로 나눠 채운다
     const n = Math.max(1, Math.round(S.cap / K.lineSlots)), each = Math.floor(S.cap / n);
@@ -185,7 +187,7 @@ function look(S) {
     lines: L.length, building: L.filter((l) => !l.on).length, old: L.filter((l) => l.on && S.week - l.w >= K.oldWeeks).length,
     head: Math.round(K.headBase * S.p.staff * (1 + 0.6 * (Math.max(1, volIdx(S)) - 1))),
     prod: S.prod.length, cust: Math.round(K.custBase * S.st.reach), exp: flagOn(S, 'export'),
-    lv: Math.max(1, 1 + Math.floor((S.st.tech - 1) * 20 + 1e-9)), debt: S.bal.debt,
+    lv: Math.max(1, 1 + Math.floor((S.st.tech - 1) * 20 + 1e-9)), debt: S.bal.debt, inv: (S.invs || []).filter((x) => x.stage !== 'done').length,
   };
 }
 
@@ -200,7 +202,7 @@ function warmQuarter(S0) {
 
 // ---------- 보조 ----------
 const volIdx = (S) => { let a = 0, b = 0; for (const p of S.prod) { a += (S.ed[p.id] || 0) * p.price; b += (E_BASE[p.id] || p.base) * p.price; } return b ? a / b : 1; };
-const E_BASE = { fryer: 10000, vac: 3000, fan: 2200, hum: 2600 };
+const E_BASE = { fryer: 10000, vac: 3000, fan: 2200, hum: 2600, robot: 1500 };
 const payrollNow = (S) => cpi(S) * K.payroll * S.p.staff * (1 + 0.6 * (Math.max(1, volIdx(S)) - 1)) * modGet(S, 'payroll');
 const flagOn = (S, k) => (S.flags[k] || 0) > S.week;
 function modGet(S, k, prod) {
@@ -270,6 +272,14 @@ const ops = {
     m = Math.min(Math.round(m), S.bal.debt); if (m <= 0) return 0; const f = pct / 100;
     post(S, [['debt', m], ['capital', -m]]); S.sh.total += Math.round(S.sh.total * f / (1 - f)); return m;
   },
+  // 6판(B) 신규 투자: 돈이 나가면 투자 자산, 실패하면 손상(현금 없는 손실), 공장·설비가 되면 설비로 옮기고, 지분을 팔면 회수
+  invest(S, m) { m = Math.min(Math.round(m), Math.max(0, S.bal.cash)); if (m <= 0) return 0; post(S, [['ia', m], ['cash', -m]], 'capex'); return m; },
+  impair(S, m) { m = Math.min(Math.round(m), S.bal.ia); if (m <= 0) return 0; post(S, [['other', m], ['ia', -m]]); eachPer(S, (p) => { p.imp = (p.imp || 0) + m; }); det(S, 'impair', m); return m; },
+  iaToPPE(S, m) { m = Math.min(Math.round(m), S.bal.ia); if (m <= 0) return 0; post(S, [['ppe', m], ['ia', -m]]); S.p.invBook = (S.p.invBook || 0) + m; return m; },
+  exitInv(S, book, price) { book = Math.min(Math.round(book), S.bal.ia); price = Math.round(price); if (book <= 0) return 0;
+    if (price < book) { ops.impair(S, book - price); book = price; }
+    if (book > 0) post(S, [['cash', book], ['ia', -book]], 'capex');
+    if (price > book) ops.gain(S, price - book); return price; },
   dividend(S, m) { // 배당: 자본에서 현금으로 나감(이 게임은 자본을 한 칸으로 단순화)
     m = Math.min(Math.round(m), Math.max(0, S.bal.cash)); if (m <= 0) return 0;
     post(S, [['capital', m], ['cash', -m]], 'equity'); return m;
@@ -312,6 +322,7 @@ function advanceWeek(S, o) {
   }
   for (const l of S.lines) if (!l.on && l.ready <= w) { l.on = true; S.cap += l.s; S.notes.push('새 라인이 가동을 시작했습니다(라인 ' + S.lines.filter((x) => x.on).length + '개).'); }
   if (!S.noNoise) indexWeek(S, w);
+  if (S.p.invBook) S.p.invBook = Math.round(S.p.invBook * (1 - 1 / 96));
   st.comp += (1 - st.comp) * 0.03;
   st.tech = clamp(st.tech + 0.0004 * P.rndLevel - 0.003 * (st.tech - 1), 0.8, 3);
   st.brand = clamp(st.brand - 0.004 * (st.brand - 1), 0.5, 3);
@@ -412,7 +423,7 @@ function rescue(S) {
   // 구제 투자자는 '살아날 회사'에만, 두 번까지만 돈을 댄다: 최근 4분기 영업이익이 흑자이거나 회사 가치가 기준 이상
   const v = valuation(S);
   S.p.bailouts = S.p.bailouts || 0;
-  if (S.p.bailouts < K.bailoutMax && (v.ebit4 > 0 || v.value >= K.bailoutVal)) {
+  if (S.p.bailouts < K.bailoutMax && (S.p.bailouts === 0 || v.ebit4 > 0 || v.value >= K.bailoutVal)) { // 첫 번째는 누구나, 두 번째는 살아날 회사만
     S.p.bailouts++;
     const amt = -b.cash + 3000;
     const pre = 0.4 * v.value;
@@ -422,7 +433,7 @@ function rescue(S) {
     S.notes.push('은행도 막혀 구제 투자를 받았습니다: ' + eok(amt) + ', 지분 ' + num(pct) + '%를 내줬습니다(내 지분 ' + num(stake(S) * 100) + '%).');
     return out;
   }
-  S.over = { kind: 'bankrupt', text: '현금이 바닥났고 은행도 투자자도 돈을 대주지 않았습니다' + (S.p.bailouts >= K.bailoutMax ? '(구제 투자는 이미 한 번 받았습니다)' : '(적자 회사라 구제 투자자가 없었습니다)') + '. 회사는 법정관리로 넘어갔습니다.' };
+  S.over = { kind: 'bankrupt', text: '현금이 바닥났고 은행도 투자자도 돈을 대주지 않았습니다' + (S.p.bailouts >= K.bailoutMax ? '(구제 투자는 이미 두 번 받았습니다)' : '(적자 회사라 구제 투자자가 없었습니다)') + '. 회사는 법정관리로 넘어갔습니다.' };
   out.bankrupt = true; return out;
 }
 // 해임은 한 길뿐이다: 이사회(상장 뒤엔 주주총회) 표결. 지분이 30% 밑으로 떨어지면 긴급 이사회를 잡아 둔다.
@@ -451,7 +462,7 @@ function pxWeek(S, qEnd) {
 // ---------- 검사 ----------
 function audit(S, per, label) {
   const e = []; const b = S.bal, s = per.start;
-  const assets = b.cash + b.ar + b.inv + b.ppe, liab = b.ap + b.debt;
+  const assets = b.cash + b.ar + b.inv + b.ppe + (b.ia || 0), liab = b.ap + b.debt;
   const nq = ni(S.per.q.pl);
   if (assets !== liab + b.capital + b.re + nq) e.push(`재무상태표 불일치 자산 ${assets} ≠ 부채 ${liab} + 자본 ${b.capital + b.re + nq}`);
   if (S.prod.reduce((a, p) => a + p.val, 0) !== b.inv) e.push('재고 계정과 제품별 재고 합이 다름');
@@ -460,9 +471,9 @@ function audit(S, per, label) {
   const direct = sum(Object.values(cf));
   if (direct !== dCash) e.push(`${label}: 현금 변동 ${dCash} ≠ 들어온 돈-나간 돈 ${direct}`);
   const NI = ni(per.pl);
-  const cfoI = NI + per.dep - (b.ar - s.ar) - (b.inv - s.inv) + (b.ap - s.ap);
+  const cfoI = NI + per.dep + (per.imp || 0) - (b.ar - s.ar) - (b.inv - s.inv) + (b.ap - s.ap);
   const cfoD = cf.cust + cf.supp + cf.opex + cf.int + cf.tax + cf.othop;
-  const cfiI = -((b.ppe - s.ppe) + per.dep), cfiD = cf.capex;
+  const cfiI = -((b.ppe - s.ppe) + per.dep + ((b.ia || 0) - (s.ia || 0)) + (per.imp || 0)), cfiD = cf.capex;
   const cffI = (b.debt - s.debt) + (b.capital - s.capital), cffD = cf.debt + cf.equity;
   if (cfoI !== cfoD) e.push(`${label}: 영업현금 이익조정 ${cfoI} ≠ 직접 ${cfoD}`);
   if (cfiI !== cfiD) e.push(`${label}: 투자현금 ${cfiI} ≠ ${cfiD}`);
@@ -473,10 +484,10 @@ function audit(S, per, label) {
 
 function bsErrors(S) {
   const b = S.bal, e = [];
-  const assets = b.cash + b.ar + b.inv + b.ppe, liab = b.ap + b.debt;
+  const assets = b.cash + b.ar + b.inv + b.ppe + (b.ia || 0), liab = b.ap + b.debt;
   if (assets !== liab + b.capital + b.re + ni(S.per.q.pl)) e.push('재무상태표 불일치');
   if (S.prod.reduce((a, p) => a + p.val, 0) !== b.inv) e.push('재고 불일치');
-  for (const k of ['cash', 'ar', 'inv', 'ppe', 'ap', 'debt', 'capital']) if (!Number.isInteger(b[k])) e.push(k + ' 정수 아님');
+  for (const k of ['cash', 'ar', 'inv', 'ppe', 'ia', 'ap', 'debt', 'capital']) if (!Number.isInteger(b[k])) e.push(k + ' 정수 아님');
   if (b.ar < 0 || b.inv < 0 || b.ap < 0 || b.debt < 0) e.push('음수 잔액');
   return e;
 }
@@ -496,7 +507,7 @@ function valuation(S) {
   const wP = clamp(margin / 0.10, 0, 1);
   const evP = Math.max(0, ebit4) * evEbit * pm, evS = rev4 * psr * pm;
   const ev = wP * evP + (1 - wP) * evS;
-  const value = Math.max(0, Math.round(ev + S.bal.cash - S.bal.debt));
+  const value = Math.max(0, Math.round(ev + S.bal.cash - S.bal.debt + (S.bal.ia || 0) + (S.p.invBook || 0))); // 투자 자산은 장부가로, 투자로 생긴 설비는 아직 이익에 안 잡힌 만큼(약 2년에 걸쳐 줄어듦) 더함
   return { value, ev: Math.round(ev), evP: Math.round(evP), evS: Math.round(evS), wP, rev4, ebit4, growth, evEbit: evEbit * (pm), psr: psr * pm, evEbit0: evEbit, psr0: psr, pm, margin, cash: S.bal.cash, debt: S.bal.debt };
 }
 
@@ -533,8 +544,8 @@ function closeQuarter(S, o) {
   const cfo = cf.cust + cf.supp + cf.opex + cf.int + cf.tax + cf.othop;
   const rpt = {
     label: rq.label, week: S.week,
-    bs: { cash: b.cash, ar: b.ar, inv: b.inv, ppe: b.ppe, assets: b.cash + b.ar + b.inv + b.ppe, debt: b.debt, ap: b.ap, liab: b.debt + b.ap, equity },
-    bs0: { cash: s.cash, ar: s.ar, inv: s.inv, ppe: s.ppe, debt: s.debt, ap: s.ap },
+    bs: { cash: b.cash, ar: b.ar, inv: b.inv, ppe: b.ppe, ia: b.ia, assets: b.cash + b.ar + b.inv + b.ppe + b.ia, debt: b.debt, ap: b.ap, liab: b.debt + b.ap, equity },
+    bs0: { cash: s.cash, ar: s.ar, inv: s.inv, ppe: s.ppe, ia: s.ia || 0, debt: s.debt, ap: s.ap },
     pl: { rev: pl.rev, cogs: pl.cogs, gp: pl.rev - pl.cogs, sga: pl.sga, ebit: ebitOf(pl), intx: pl.intx, other: pl.other, pretax: pretax(pl), tax: pl.tax, ni: NI, d: Object.assign({}, per.d) },
     cf: { cfo, cfi: cf.capex, cff: cf.debt + cf.equity, d: Object.assign({}, cf), dCash: b.cash - s.cash, dep: per.dep, ar: -(b.ar - s.ar), inv: -(b.inv - s.inv), ap: b.ap - s.ap },
     idx: { cpi: cpi(S), mat: matEff(S) }, val, stake: stake(S), myValue: Math.round(mcap(S) * stake(S)), mcap: S.pub ? mcap(S) : null, phase: S.market.phase, runway: runway(S),

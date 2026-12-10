@@ -27,7 +27,7 @@ function play(seed, policy, maxQ, hook, onScene) {
       if (onScene) onScene(S, view);
       let opts = view.choices.filter((c) => c.enabled);
       // 회사를 파는 선택은 사람처럼 드물게만 고른다(무작위 봇이 1/3 확률로 팔아 버리면 측정이 매각으로 덮인다)
-      const def = A.sceneDef(step), sells = (c) => JSON.stringify(def.choices[c.i]).includes('"sell"');
+      const def = A.sceneDef(step, S), sells = (c) => JSON.stringify(def.choices[c.i]).includes('"sell"');
       if (opts.some(sells) && rng(S) > 0.1) opts = opts.filter((c) => !sells(c));
       let pick;
       if (policy === 'greedy') pick = greedyPick(S, opts);

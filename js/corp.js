@@ -118,13 +118,14 @@ function perf(S) {
   const n = S.qh.length, ni4 = S.qh.slice(n - 4).reduce((a, x) => a + x.ni, 0);
   const dv = b.v0 ? v.value / b.v0 - 1 : 0;
   const rw = E.runway(S);
-  let sc = 0.3 + 0.04 * clamp(v.growth, -30, 40) + (ni4 > 0 ? 0.5 : -0.7) + (rw >= 4 ? 0.3 : rw < 2 ? -0.6 : 0) + 1.5 * clamp(dv, -0.4, 0.6) - 0.06 * Math.max(0, S.yb.bad - 5) + (S.st.morale - 60) / 80;
+  let sc = 0.3 + 0.04 * clamp(v.growth, -30, 40) + (ni4 > 0 ? 0.5 : -0.7) + (rw >= 12 ? 0.5 : rw >= 4 ? 0.3 : rw < 2 ? -0.6 : 0) + 1.5 * clamp(dv, -0.4, 0.6) - 0.06 * Math.max(0, S.yb.bad - 5) + (S.st.morale - 60) / 80;
+  sc += C.invest ? C.invest.boardAdj(S) : 0; // 올해 투자 손상·무리한 투자
   let pr = null;
   if (b.promise) {
     const p = b.promise;
     const ok = p.kind === 'growth' ? v.rev4 >= p.rev * 1.15 : v.margin >= p.m + 0.02;
     pr = { t: p.kind === 'growth' ? '작년에 약속한 매출 15% 성장' : '작년에 약속한 이익률 2%p 개선', ok };
-    sc += ok ? 0.4 : -1.0;
+    sc += ok ? 0.4 : -0.6; // 6판: 못 지킨 약속 −1.0 → −0.6(해마다 약속·미달이 되풀이되면 조심하는 경영도 잘리던 것)
   }
   return { g: v.growth, ni4: ni4 / 100, dv: dv * 100, rw, bad: S.yb.bad, pr, sc, v };
 }
@@ -162,7 +163,7 @@ function vote(S, f, X) {
   if (!emerg) { S.board.v0 = p.v.value; S.yb = { bad: 0, scandal: 0 }; }
   S.board.emergStake = E.stake(S); S.board.due = null; // 지분이 여기서 3%p 더 줄면 다시 긴급 이사회
   const lg = S.counters.board.log = S.counters.board.log || [];
-  lg.push({ w: S.week, em: emerg, pass, sc: Math.round(p.sc * 100) / 100 }); if (lg.length > 30) lg.shift();
+  lg.push({ w: S.week, em: emerg, pass, sc: Math.round(p.sc * 100) / 100, g: Math.round(p.g), ni: p.ni4 > 0, dv: Math.round(p.dv), rw: Math.round(p.rw * 10) / 10, bad: p.bad, mo: Math.round(S.st.morale), pr: p.pr ? p.pr.ok : null }); if (lg.length > 30) lg.shift();
   if (pass) {
     X.text = line + ' 재신임됐습니다.' + (f.promise ? ' 약속은 내년 평가에 들어갑니다.' : '');
     E.mark(S, (S.pub ? '주주총회' : emerg ? '긴급 이사회' : '이사회') + ' 재신임 (' + line.split(': ')[1].replace(/\.$/, '') + ')');
