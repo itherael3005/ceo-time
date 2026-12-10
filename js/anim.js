@@ -1,234 +1,255 @@
-// 과정 장면: 결과 숫자만 뜨지 않고, 무슨 일이 벌어지는지 2~4초짜리 도트 그림으로 보여 준다.
-// 그림은 전부 코드로 그린다(이미지 파일 없음). 160×100 캔버스를 2배로 키워 도트가 보이게 한다. 누르면 건너뜀.
-// 창 모양만 90년대 PC풍(회색 입체 창, 파란 제목줄)이고 나머지 화면은 그대로다.
+// 과정 장면: 결과 숫자만 뜨지 않고, 무슨 일이 벌어지는지 1.5~3초 동안 장면 카드 안에서 움직여 보여 준다.
+// 재료는 게임 본래 화면 그대로다: 장소·인물 이모지, 둥근 칸, 하늘색 강조, 둥근 진행 막대. 누르면 건너뜀.
+// 문법(모든 장면 공통): 왼쪽 = 장소(또는 출발점), 가운데 = 일이 진행되는 칸/움직이는 것, 오른쪽 아래 = 인물(고개 끄덕임),
+//   아래 = 진행 글과 둥근 막대, 끝 = 가운데에 결과 칩.
 (function () {
 'use strict';
 const C = window.CEO = window.CEO || {};
-const W = 160, H = 100;
-const P = {
-  sky: '#6c9cd0', sky2: '#9cc4e8', grass: '#3e8a3e', dirt: '#7a5a34', dark: '#1c1c24', gray: '#a8a8b0', light: '#dcdce0', white: '#fcfcfc',
-  red: '#c83030', green: '#30a858', yellow: '#f0cc38', blue: '#3058c8', navy: '#182868', brown: '#8a5a2a', skin: '#f0c08c', wall: '#d8c8a0',
-  glass: '#88c8e8', brick: '#b8583a', brick2: '#94402a', floor: '#c89c64', paper: '#f4f0e0', coin: '#e8b828', teal: '#2a9a9a', purple: '#7048a8',
-};
-const SHIRTS = [P.red, P.blue, P.green, P.purple, P.teal, '#d07828'];
-let ctx = null, raf = 0, cur = null;
+let cur = null;
 
-// ---------- 그리기 도구 ----------
-function R(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h)); }
-function T(s, x, y, c, size, align) {
-  ctx.fillStyle = c; ctx.font = 'bold ' + (size || 9) + 'px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
-  ctx.textAlign = align || 'left'; ctx.textBaseline = 'top'; ctx.fillText(s, Math.round(x), Math.round(y));
-}
 const clamp01 = (t) => (t < 0 ? 0 : t > 1 ? 1 : t);
 const ease = (t) => { t = clamp01(t); return t * t * (3 - 2 * t); };
 const seg = (t, a, b) => ease((t - a) / (b - a));
-function person(x, y, shirt, frame, hair) { // 발이 y, 폭 7, 키 13
-  x = Math.round(x);
-  R(x + 2, y - 13, 3, 1, hair || '#302018'); R(x + 2, y - 12, 3, 3, P.skin); R(x + 1, y - 9, 5, 5, shirt);
-  R(x, y - 8, 1, 3, P.skin); R(x + 6, y - 8, 1, 3, P.skin);
-  if (frame % 2) { R(x + 1, y - 4, 2, 4, P.navy); R(x + 4, y - 4, 2, 3, P.navy); } else { R(x + 1, y - 4, 2, 3, P.navy); R(x + 4, y - 4, 2, 4, P.navy); }
+const lerp = (a, b, k) => a + (b - a) * k;
+
+// ---------- 조각 ----------
+function mk(parent, cls, html) { const e = document.createElement('div'); e.className = cls; if (html !== undefined) e.innerHTML = html; parent.appendChild(e); return e; }
+function at(e, x, y, s, o, r, flip) { // x: 카드 폭의 %, y: px(카드 위에서), 가운데 기준
+  e.style.left = x + '%'; e.style.top = y + 'px';
+  e.style.transform = 'translate(-50%,-50%) scale(' + (flip ? -1 : 1) * (s === undefined ? 1 : s) + ',' + (s === undefined ? 1 : s) + ') rotate(' + (r || 0) + 'deg)';
+  if (o !== undefined) e.style.opacity = o;
 }
-function bubble(x, y, s, col) {
-  const w = s.length * 9 + 6;
-  R(x, y, w, 12, P.white); R(x + 4, y + 12, 3, 2, P.white);
-  ctx.strokeStyle = P.dark; ctx.lineWidth = 1; ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, w - 1, 11);
-  T(s, x + 3, y + 1, col || P.dark, 9);
-}
-function sky(top, bottom) { R(0, 0, W, H, top || P.sky); R(0, 0, W, 30, bottom || P.sky2); }
-function seal(x, y, s, col, k) { // 도장 자국
-  ctx.save(); ctx.translate(x, y); ctx.rotate(-0.18); ctx.globalAlpha = k === undefined ? 1 : k;
-  ctx.strokeStyle = col || P.red; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.stroke();
-  T(s, 0, -6, col || P.red, 10, 'center'); ctx.restore();
-}
+function emoji(L, ch, size) { const e = mk(L, 'pa em'); e.textContent = ch; e.style.fontSize = (size || 56) + 'px'; return e; }
+// 인물: 오른쪽 아래. 진행 중엔 살짝 끄덕이고 끝에 한 번 크게 끄덕인다
+function person(L, ch) { return emoji(L, ch || '🙂', 58); }
+function nod(e, t, k) { at(e, 86, 150, 1, 1, Math.sin(t * Math.PI * 8) * 3 + (t > 0.85 ? Math.sin((t - 0.85) / 0.15 * Math.PI) * 14 : 0)); }
+function slots(L, n, x0, x1, y, cls) { const a = []; for (let i = 0; i < n; i++) { const s = mk(L, 'pa slot ' + (cls || '')); s.dataset.base = cls || ''; at(s, n === 1 ? x0 : lerp(x0, x1, i / (n - 1)), y); a.push(s); } return a; }
+function fill(a, k, mark) { const on = Math.floor(k * a.length + 0.0001); a.forEach((s, i) => { s.className = 'pa slot ' + (s.dataset.base || '') + (i < on ? ' ' + (typeof mark === 'function' ? mark(i) : (mark || 'on')) : ''); }); }
+function chip(L, text, bad) { const e = mk(L, 'pa pc' + (bad ? ' bad' : '')); e.textContent = text; e.style.opacity = 0; return e; }
+function showChip(e, t) { const k = seg(t, 0.82, 0.92); at(e, 50, 46, 0.85 + 0.15 * k, k); }
 
 // ---------- 장면들 ----------
-// 각 장면: { title, dur(ms), cap0(진행 중 글), cap1(끝 글), draw(t, o, frame) }
+// setup(L, o) → 상태, frame(t, st, o). cap0 진행 글, cap1 끝 글
 const SC = {
-  build: { title: '공사 현장', cap0: () => '새 라인 올리는 중…', cap1: (o) => '완공 · 생산 능력 +' + Number(o.n || 0).toLocaleString('ko-KR') + '칸',
-    draw(t, o, fr) {
-      sky(); R(0, 80, W, 20, P.grass); R(0, 78, W, 2, P.dirt);
-      R(130, 14, 3, 64, P.yellow); R(92, 14, 44, 3, P.yellow); for (let i = 0; i < 11; i++) R(94 + i * 4, 15, 1, 1, P.dark);
-      const hy = 20 + Math.round(18 * Math.abs(Math.sin(t * 7))); R(104, 17, 1, hy - 17, P.dark); R(100, hy, 9, 4, P.brick);
-      const rows = Math.floor(seg(t, 0.05, 0.78) * 10);
-      for (let r = 0; r < rows; r++) {
-        const y = 78 - (r + 1) * 5; R(36, y, 60, 5, r % 2 ? P.brick : P.brick2);
-        for (let i = 0; i < 8; i++) R(37 + i * 8 + (r % 2) * 4, y + 2, 1, 1, '#6e2a18');
-        if (r % 3 === 1) for (let i = 0; i < 4; i++) R(42 + i * 14, y, 7, 4, P.glass);
-      }
-      if (rows >= 10) {
-        R(32, 24, 68, 4, P.dark); R(82, 12, 6, 12, P.gray);
-        for (let i = 0; i < 3; i++) { const k = (t * 2.5 + i / 3) % 1; ctx.globalAlpha = 1 - k; R(84 + k * 12, 10 - k * 10, 4 + k * 5, 3 + k * 3, P.light); ctx.globalAlpha = 1; }
-        R(56, 66, 12, 12, P.dark); T('NEW', 66, 31, P.yellow, 8, 'center');
-      }
-      person(12 + (fr % 40), 92, P.yellow, fr >> 2, P.yellow);
-    } },
-  launch: { title: '포장 라인', cap0: () => '첫 물량 포장 중…', cap1: (o) => '신제품 ' + (o.name || '') + ' 출시',
-    draw(t, o, fr) {
-      R(0, 0, W, H, '#585868'); R(0, 64, W, 36, '#3a3a48');
-      R(0, 58, W, 6, P.dark); for (let i = 0; i < 20; i++) R(((i * 9 - fr) % 180 + 180) % 180 - 10, 59, 4, 1, P.gray);
-      const n = 6;
-      for (let i = 0; i < n; i++) { const x = (t * 1.6 - i * 0.18) * W; if (x > -12 && x < W) { R(x, 46, 12, 12, P.brown); R(x, 51, 12, 2, '#6a4018'); R(x + 4, 46, 4, 12, '#b07a3a'); } }
-      const k = seg(t, 0.62, 0.9);
-      if (k > 0) {
-        const s = 1 + k * 1.2; const bw = 18 * s, bh = 18 * s; const x = 80 - bw / 2, y = 34 - bh / 2;
-        R(x, y, bw, bh, P.white); R(x, y, bw, 4 * s, P.red); T('NEW', 80, y + bh / 2 - 3, P.red, Math.round(7 * s), 'center');
-        for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + t * 4; R(80 + Math.cos(a) * (bw * 0.9), 34 + Math.sin(a) * (bh * 0.9), 2, 2, P.yellow); }
-      }
-    } },
-  shop: { title: '매장', cap0: () => '손님 반응 보는 중…', cap1: (o) => (o.up ? '판매가 인상 · 손님이 조금 줄어듦' : '판매가 인하 · 손님이 늘어남'),
-    draw(t, o, fr) {
-      sky(); R(0, 84, W, 16, '#8c8c94');
-      R(8, 30, 56, 54, P.wall); R(8, 24, 56, 8, P.red); for (let i = 0; i < 7; i++) R(8 + i * 8, 24, 4, 8, P.white);
-      R(30, 56, 14, 28, P.dark); R(12, 40, 14, 12, P.glass); R(48, 40, 12, 12, P.glass);
-      T((o.up ? '▲' : '▼') + '가격', 36, 6, o.up ? P.red : P.blue, 10, 'center');
-      const n = o.up ? 4 : 6;
-      for (let i = 0; i < n; i++) {
-        const st = i * 0.13, k = clamp01((t - st) / 0.55);
-        if (t < st) continue;
-        const back = o.up && i % 2 === 1;
-        let x = 150 - k * 110;
-        if (back && k > 0.7) x = 150 - 0.7 * 110 + (k - 0.7) * 160;
-        if (!back && k >= 1) continue; // 가게로 들어감
-        person(x, 92, SHIRTS[i % SHIRTS.length], (fr >> 2) + i);
-        if (k > 0.45 && k < 0.95) bubble(x - 6, 62 - (i % 2) * 14, o.up ? (back ? '비싸요' : '음…') : '싸다!', o.up ? P.red : P.green);
-      }
-    } },
-  loan: { title: '은행 창구', cap0: (o) => (o.repay ? '상환 처리 중…' : '대출 상담 중…'), cap1: (o) => (o.repay ? '상환 ' : '승인 · ') + Math.round(o.amt || 0) + '억',
-    draw(t, o, fr) {
-      R(0, 0, W, H, '#c8b898'); R(0, 70, W, 30, P.floor); R(0, 54, W, 18, P.brown); R(0, 52, W, 3, '#5a3a1a');
-      for (let i = 0; i < 8; i++) R(10 + i * 20, 14, 2, 38, P.gray); R(0, 12, W, 3, P.gray);
-      person(120, 52, P.navy, 0, '#606060'); T('은행', 120, 2, P.navy, 9);
-      person(30, 92, P.dark, (fr >> 3));
-      const amt = Math.max(1, Math.round(o.amt || 10)), stacks = Math.min(6, Math.ceil(amt / 10));
-      const shown = seg(t, 0.1, 0.75) * stacks * 6;
-      for (let s = 0; s < stacks; s++) for (let c = 0; c < 6; c++) { if (s * 6 + c >= shown) break; R(62 + s * 9, 50 - c * 3, 8, 2, P.coin); R(62 + s * 9, 50 - c * 3 + 2, 8, 1, '#9a7410'); }
-      if (t > 0.78) seal(88, 30, o.repay ? '상환' : '승인', P.red, seg(t, 0.78, 0.86));
-    } },
-  stamp: { title: '결재', cap0: () => '결재 올리는 중…', cap1: (o) => (o.s || o.t || ''),
-    draw(t, o, fr) {
-      R(0, 0, W, H, '#6a4a2a'); for (let i = 0; i < 6; i++) R(0, i * 17, W, 1, '#5a3c20');
-      const py = 100 - seg(t, 0, 0.35) * 86; R(44, py, 72, 88, P.paper); for (let i = 0; i < 7; i++) R(52, py + 12 + i * 9, 40 + (i * 13) % 18, 2, '#b8b4a0');
-      T(o.s ? String(o.s).slice(0, 9) : '', 80, py + 3, P.dark, 8, 'center');
-      const hit = 0.58;
-      if (t < hit) { const sy = -40 + seg(t, 0.35, hit) * 70; R(68, sy, 24, 22, P.brown); R(64, sy + 22, 32, 8, P.red); }
-      else {
-        const k = seg(t, hit, hit + 0.12); const up = (t - hit) * 140;
-        seal(80, 62, o.t || '승인', o.bad ? P.blue : P.red, 1);
-        if (up < 60) { R(68, 8 - up, 24, 22, P.brown); R(64, 30 - up, 32, 8, P.red); }
-        if (k < 1) { for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; R(80 + Math.cos(a) * 22 * k, 62 + Math.sin(a) * 22 * k, 2, 2, P.yellow); } }
-      }
-    } },
-  hire: { title: '사무실', cap0: (o) => (o.out ? '짐 싸는 중…' : '첫 출근…'), cap1: (o) => (o.out ? '인력 줄어듦' : '새 식구 합류'),
-    draw(t, o, fr) {
-      R(0, 0, W, H, '#c8c0b0'); R(0, 70, W, 30, '#9c8c74'); R(140, 34, 16, 36, P.brown); R(142, 50, 2, 2, P.coin);
-      const desks = [[20, 64], [52, 64], [84, 64], [36, 86], [68, 86], [100, 86]];
-      for (const [x, y] of desks) { R(x, y - 8, 20, 3, P.brown); R(x + 2, y - 5, 2, 5, '#5a3a1a'); R(x + 16, y - 5, 2, 5, '#5a3a1a'); R(x + 6, y - 15, 8, 6, P.dark); R(x + 7, y - 14, 6, 4, P.glass); }
-      const n = Math.max(3, Math.min(5, o.n || 4));
-      for (let i = 0; i < n; i++) {
-        const [dx, dy] = desks[i];
-        let k = clamp01((t - i * 0.12) / 0.5); if (o.out) k = 1 - k;
-        const x = 146 + (dx + 4 - 146) * k, y = 70 + (dy - 2 - 70) * k;
-        person(x, Math.round(y), SHIRTS[i], k > 0 && k < 1 ? (fr >> 2) + i : 0);
-        if (o.out && k < 1 && k > 0) R(x + 6, y - 6, 4, 4, P.brown);
-      }
-    } },
-  run: { title: '분기 마감', dur: 2200, cap0: (o) => '달려오는 중… ' + (o.label || ''), cap1: (o) => (o.label || '') + ' 마감',
-    draw(t, o, fr) {
-      sky('#203060', '#304880'); for (let i = 0; i < 18; i++) R((i * 37) % W, (i * 23) % 40, 1, 1, P.white);
-      R(0, 70, W, 30, '#404048'); for (let i = 0; i < 10; i++) R(((i * 20 - fr * 3) % 200 + 200) % 200 - 20, 84, 10, 2, P.yellow);
-      const x = 8 + t * 130; person(x, 80, P.red, fr >> 1); for (let i = 1; i < 4; i++) R(x - i * 5, 74 + i, 3, 1, P.light);
-      R(10, 46, 140, 10, P.dark); R(11, 47, 138 * t, 8, P.green); for (let i = 1; i < 3; i++) R(10 + i * 46.6, 46, 1, 10, P.gray);
-      T(Math.round(t * 100) + '%', 80, 34, P.white, 9, 'center');
-    } },
-  vote: { title: '표결', dur: 3200, cap0: () => '표결 중…', cap1: (o) => (o.pct ? '찬성 ' + o.yes + '% · 반대 ' + o.no + '%' : '찬성 ' + o.yes + ' · 반대 ' + o.no) + (o.pass ? ' → 통과' : ' → 부결'),
-    draw(t, o, fr) {
-      R(0, 0, W, H, '#2a3a4a'); R(0, 60, W, 40, '#4a3a2a'); R(10, 54, 140, 8, P.brown);
-      T(o.t || '표결', 80, 3, P.white, 9, 'center');
+  build: {
+    cap0: () => '새 라인을 까는 중…', cap1: (o) => '완공',
+    setup(L, o) {
+      const pl = emoji(L, o.place || '🏭', 64); at(pl, 18, 100);
+      const row1 = slots(L, 6, 38, 68, 92), row2 = slots(L, 6, 38, 68, 116);
+      return { pl, rows: row1.concat(row2), who: person(L, o.who), c: chip(L, '생산 능력 +' + Number(o.n || 0).toLocaleString('ko-KR') + '칸') };
+    },
+    frame(t, s) { at(s.pl, 18, 100, 1 + 0.04 * Math.sin(t * Math.PI * 6)); fill(s.rows, seg(t, 0.05, 0.8)); nod(s.who, t); showChip(s.c, t); },
+  },
+  vote: {
+    dur: 2900, cap0: (o) => (o.t || '표결') + ' 표결 중…', cap1: (o) => (o.pass ? '통과' : '부결'),
+    setup(L, o) {
+      const s = { faces: [], c: chip(L, (o.pct ? '찬성 ' + o.yes + '% · 반대 ' + o.no + '%' : '찬성 ' + o.yes + ' · 반대 ' + o.no) + (o.pass ? ' → 통과' : ' → 부결'), !o.pass) };
+      (o.votes || []).forEach((v) => { const f = mk(L, 'pa face'); f.textContent = v.who === '내 쪽 이사' ? '🧑‍💼' : v.who === '사외이사' ? '🧑‍🏫' : '🤵'; s.faces.push(f); });
+      s.yl = mk(L, 'pa lbl'); s.nl = mk(L, 'pa lbl'); s.yb = mk(L, 'pa hbar yes'); s.nb = mk(L, 'pa hbar no');
+      for (const [e, y] of [[s.yl, 133], [s.nl, 153]]) { e.style.left = '8%'; e.style.top = (y - 7) + 'px'; }
+      for (const [e, y] of [[s.yb, 128], [s.nb, 148]]) { e.style.left = '30%'; e.style.top = y + 'px'; }
+      if (o.pct) { s.mid = mk(L, 'pa tick'); s.mid.style.display = 'block'; at(s.mid, 61, 143); } // 과반 선
+      return s;
+    },
+    frame(t, s, o) {
+      let y, n, wy, wn;
       if (o.votes) {
-        const shown = Math.floor(seg(t, 0.05, 0.8) * o.votes.length + 0.001);
-        let y = 0, n = 0;
-        o.votes.forEach((v, i) => {
-          const x = 14 + i * 19; person(x, 54, v.who === '내 쪽 이사' ? P.blue : v.who === '사외이사' ? P.gray : P.purple, 0);
-          if (i < shown) { R(x - 1, 20, 9, 9, v.y ? P.green : P.red); T(v.y ? 'O' : 'X', x + 3, 20, P.white, 8, 'center'); if (v.y) y++; else n++; }
+        const tot = o.votes.length, shown = Math.floor(seg(t, 0.05, 0.78) * tot + 0.0001);
+        y = 0; n = 0;
+        s.faces.forEach((f, i) => {
+          const v = o.votes[i], on = i < shown, x = lerp(12, 88, i / (tot - 1));
+          f.className = 'pa face' + (on ? (v.y ? ' yes' : ' no') : '');
+          const age = on ? clamp01((seg(t, 0.05, 0.78) * tot - i)) : 0; // 막 바뀐 얼굴은 살짝 커졌다 돌아옴
+          at(f, x, 86, on ? 1 + 0.15 * Math.sin(Math.min(1, age) * Math.PI) : 1);
+          if (on) { if (v.y) y++; else n++; }
         });
-        R(30, 90 - y * 3, 30, y * 3, P.green); R(100, 90 - n * 3, 30, n * 3, P.red);
-        T('찬 ' + y, 45, 66, P.white, 9, 'center'); T('반 ' + n, 115, 66, P.white, 9, 'center');
+        wy = y / tot * 62; wn = n / tot * 62; s.yl.textContent = '찬성 ' + y; s.nl.textContent = '반대 ' + n;
       } else {
-        const k = seg(t, 0.05, 0.85); const y = o.yes * k, n = o.no * k;
-        R(30, 90 - y * 0.6, 34, y * 0.6, P.green); R(96, 90 - n * 0.6, 34, n * 0.6, P.red);
-        T(y.toFixed(1) + '%', 47, 20, P.green, 9, 'center'); T(n.toFixed(1) + '%', 113, 20, P.red, 9, 'center');
-        R(14, 59, 132, 1, P.yellow); T('50%', 4, 54, P.yellow, 7);
+        const k = seg(t, 0.05, 0.8); y = o.yes * k; n = o.no * k; wy = y / 100 * 62; wn = n / 100 * 62;
+        s.yl.textContent = '찬성 ' + y.toFixed(1) + '%'; s.nl.textContent = '반대 ' + n.toFixed(1) + '%';
       }
-      if (t > 0.86) seal(80, 40, o.pass ? '통과' : '부결', o.pass ? P.green : P.red, seg(t, 0.86, 0.94));
-    } },
-  lab: { title: '연구소', cap0: () => '실험 중…', cap1: (o) => (o.ok ? '실험 성공' : '일부 실패'),
-    draw(t, o, fr) {
-      R(0, 0, W, H, '#1c2c34'); R(0, 80, W, 20, '#2c3c44');
-      const cols = 8, rows = 3, total = cols * rows, on = Math.floor(seg(t, 0.05, 0.85) * total);
-      for (let i = 0; i < total; i++) {
-        const x = 16 + (i % cols) * 16, y = 14 + Math.floor(i / cols) * 18;
-        let c = '#34505c';
-        if (i < on) c = o.ok || (i * 7) % 5 ? P.green : P.red;
-        if (i === on) c = (fr >> 2) % 2 ? P.yellow : '#34505c';
-        R(x, y, 12, 12, c); R(x + 1, y + 1, 10, 2, 'rgba(255,255,255,0.25)');
-      }
-      person(20 + Math.sin(t * 6) * 6, 96, P.white, fr >> 3); person(120, 96, P.white, 0);
-    } },
-  demand: { title: '수요예측', cap0: () => '기관 주문 받는 중…', cap1: (o) => '경쟁률 ' + Number(o.n).toLocaleString('ko-KR') + ' : 1',
-    draw(t, o, fr) {
-      R(0, 0, W, H, '#101830'); for (let i = 0; i < 5; i++) R(14, 20 + i * 15, 132, 1, '#26304a');
-      const k = seg(t, 0.05, 0.85), lim = Math.min(1, o.n / 1200);
-      for (let i = 0; i < 12; i++) { const h = Math.max(1, (0.25 + 0.75 * ((i * 37) % 11) / 10) * 70 * lim * clamp01(k * 1.4 - i * 0.04)); R(16 + i * 11, 88 - h, 8, h, i % 3 ? P.teal : P.green); }
-      T(Math.round(o.n * k).toLocaleString('ko-KR') + ' : 1', 80, 4, P.yellow, 11, 'center');
-    } },
-  bell: { title: '상장일', dur: 3600, cap0: () => '개장 종…', cap1: (o) => '시초가 ' + Number(o.open).toLocaleString('ko-KR') + '원 (공모가 ' + Number(o.px0).toLocaleString('ko-KR') + '원)',
-    draw(t, o, fr) {
-      R(0, 0, W, H, '#101820');
-      const sw = Math.sin(t * 30) * (t < 0.3 ? 4 : 0); ctx.save(); ctx.translate(30, 18); ctx.rotate(sw * 0.08);
-      R(-8, -6, 16, 14, P.coin); R(-10, 8, 20, 3, P.coin); R(-1, 11, 2, 3, P.brown); ctx.restore();
-      if (t < 0.35) for (let i = 0; i < 3; i++) R(44 + i * 5, 12 + (i % 2) * 6, 3, 1, P.yellow);
-      const y0 = 70, up = o.open >= o.px0, span = Math.max(0.1, Math.abs(o.open / o.px0 - 1));
-      R(14, y0, 140, 1, P.gray); T('공모가', 16, y0 + 2, P.gray, 7);
-      const k = seg(t, 0.3, 0.9); let px = 14, py = y0;
-      ctx.strokeStyle = up ? P.red : P.blue; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(px, py);
-      const N = Math.max(1, Math.floor(k * 24));
-      for (let i = 1; i <= N; i++) { const x = 14 + i * 5.6, wig = Math.sin(i * 1.9) * 4; const y = y0 - (up ? 1 : -1) * (i / 24) * Math.min(48, 30 + span * 60) + wig * (1 - i / 24); ctx.lineTo(x, y); px = x; py = y; }
-      ctx.stroke();
-      if (k > 0.98) T((up ? '+' : '') + Math.round((o.open / o.px0 - 1) * 100) + '%', Math.min(140, px), Math.max(2, py - 12), up ? P.red : P.blue, 10, 'center');
-      T('상장', 120, 4, P.white, 10, 'center');
-    } },
+      s.yb.style.width = wy + '%'; s.nb.style.width = wn + '%';
+      showChip(s.c, t);
+    },
+  },
+  launch: {
+    cap0: () => '첫 물량을 내보내는 중…', cap1: () => '출시',
+    setup(L, o) {
+      const pl = emoji(L, o.place || '🔬', 60); at(pl, 16, 100);
+      const shop = emoji(L, '🏬', 50); at(shop, 66, 100);
+      const box = []; for (let i = 0; i < 4; i++) box.push(emoji(L, '📦', 30));
+      return { pl, shop, box, who: person(L, o.who), c: chip(L, '신제품 ' + (o.name || '') + ' 출시') };
+    },
+    frame(t, s) {
+      s.box.forEach((b, i) => { const k = seg(t, 0.08 + i * 0.13, 0.36 + i * 0.13); at(b, lerp(26, 60, k), 108 - Math.sin(k * Math.PI) * 26, k > 0.98 ? 0.6 : 1, k > 0 && k < 0.99 ? 1 : 0); });
+      at(s.shop, 66, 100, 1 + 0.08 * seg(t, 0.75, 0.85) - 0.08 * seg(t, 0.85, 0.95));
+      nod(s.who, t); showChip(s.c, t);
+    },
+  },
+  shop: {
+    cap0: () => '손님 반응을 보는 중…', cap1: (o) => (o.up ? '가격 인상 · 발길이 조금 줄었습니다' : '가격 인하 · 손님이 늘었습니다'),
+    setup(L, o) {
+      const st = emoji(L, '🏪', 64); at(st, 16, 100);
+      const tag = mk(L, 'pa pc' + (o.up ? ' bad' : '')); tag.textContent = o.up ? '가격 ▲' : '가격 ▼'; at(tag, 16, 52, 0.85);
+      const ppl = [], bub = [], faces = ['🧑', '👩', '🧓', '👨', '👧'];
+      const n = o.up ? 4 : 5;
+      for (let i = 0; i < n; i++) { ppl.push(emoji(L, faces[i], 34)); const b = mk(L, 'pa bub'); b.textContent = o.up ? (i % 2 ? '비싸요' : '음…') : '싸다!'; bub.push(b); }
+      return { ppl, bub, c: chip(L, o.up ? '판매가 인상' : '판매가 인하', o.up) };
+    },
+    frame(t, s, o) {
+      s.ppl.forEach((p, i) => {
+        const k = seg(t, 0.04 + i * 0.12, 0.5 + i * 0.12);
+        const back = o.up && i % 2 === 1;
+        let x = lerp(92, 30, k), flip = false, op = 1;
+        if (back && k > 0.65) { const r = seg(t, 0.5 + i * 0.12, 0.72 + i * 0.12); x = lerp(lerp(92, 30, 0.65), 96, r); flip = true; }
+        if (!back && k >= 0.99) op = 0; // 가게로 들어감
+        at(p, x, 116 + (i % 2) * 18 - Math.abs(Math.sin(t * 20 + i)) * 3, 1, t < 0.04 + i * 0.12 ? 0 : op, 0, !flip);
+        const showB = k > 0.3 && k < 0.75; at(s.bub[i], x, 84 + (i % 2) * 18, 1, showB ? 1 : 0);
+      });
+      showChip(s.c, t);
+    },
+  },
+  loan: {
+    cap0: (o) => (o.repay ? '빚을 갚는 중…' : '대출 서류를 넘기는 중…'), cap1: (o) => (o.repay ? '상환 완료' : '승인'),
+    setup(L, o) {
+      const bank = emoji(L, '🏦', 58); at(bank, 16, 98);
+      const co = emoji(L, '🏢', 54); at(co, 64, 98);
+      const coins = []; for (let i = 0; i < 6; i++) coins.push(emoji(L, '🪙', 24));
+      return { coins, who: person(L, o.who), c: chip(L, (o.repay ? '상환 ' : '대출 ') + Math.round(o.amt || 0) + '억') };
+    },
+    frame(t, s, o) {
+      s.coins.forEach((c, i) => {
+        const k = seg(t, 0.06 + i * 0.1, 0.34 + i * 0.1);
+        const a = o.repay ? 64 : 16, b = o.repay ? 16 : 64;
+        const land = k >= 0.99; // 도착한 동전은 아래에 쌓인다
+        at(c, land ? b + (i % 3 - 1) * 5 : lerp(a, b, k), land ? 140 - Math.floor(i / 3) * 0 - (i % 3 === 1 ? 4 : 0) - Math.floor(i / 3) * 8 : 92 - Math.sin(k * Math.PI) * 34, 1, k > 0 ? 1 : 0);
+      });
+      nod(s.who, t); showChip(s.c, t);
+    },
+  },
+  stamp: {
+    cap0: () => '결재 올리는 중…', cap1: () => '결재 완료',
+    setup(L, o) {
+      const pl = emoji(L, o.place || '🏢', 54); at(pl, 16, 100);
+      const doc = mk(L, 'pa doc'); doc.innerHTML = '<i></i><i></i><i></i><i></i><b></b>'; doc.querySelector('b').textContent = o.s || '';
+      const seal = mk(L, 'pa seal' + (o.bad ? ' bad' : '')); seal.textContent = o.t || '승인';
+      return { doc, seal, who: person(L, o.who), c: chip(L, o.s || o.t || '', o.bad) };
+    },
+    frame(t, s) {
+      at(s.doc, 50, lerp(160, 102, seg(t, 0, 0.3)), 1, seg(t, 0, 0.2));
+      const k = seg(t, 0.35, 0.6); at(s.seal, 60, 96, lerp(2.2, 1, k), k, -12);
+      nod(s.who, t); showChip(s.c, t);
+    },
+  },
+  hire: {
+    cap0: (o) => (o.out ? '짐을 싸는 중…' : '첫 출근…'), cap1: (o) => (o.out ? '인력이 줄었습니다' : '새 식구 합류'),
+    setup(L, o) {
+      const door = emoji(L, '🚪', 54); at(door, 14, 102);
+      const desks = slots(L, 5, 34, 70, 132), ppl = [], faces = ['🧑', '👩', '👨', '👩‍🦱', '🧑‍🦰'];
+      for (let i = 0; i < 5; i++) ppl.push(emoji(L, faces[i], 30));
+      return { desks, ppl, who: person(L, o.who), c: chip(L, o.out ? '인력 조정' : '채용 완료', o.out) };
+    },
+    frame(t, s, o) {
+      s.ppl.forEach((p, i) => {
+        let k = seg(t, 0.05 + i * 0.12, 0.4 + i * 0.12); if (o.out) k = 1 - k;
+        const x = lerp(14, lerp(34, 70, i / 4), k), y = lerp(110, 112, k) - Math.abs(Math.sin(t * 18 + i)) * (k > 0 && k < 1 ? 3 : 0);
+        at(p, x, y, 1, o.out ? (k > 0.02 ? 1 : 0) : (k > 0 ? 1 : 0));
+      });
+      fill(s.desks, o.out ? 1 - seg(t, 0.05, 0.9) : seg(t, 0.4, 0.95));
+      nod(s.who, t); showChip(s.c, t);
+    },
+  },
+  run: {
+    dur: 2000, cap0: (o) => '분기 마감 중… ' + (o.label || ''), cap1: (o) => (o.label || '') + ' 마감',
+    setup(L, o) {
+      const cal = emoji(L, '🗓️', 54); at(cal, 14, 96);
+      const wk = slots(L, 12, 32, 90, 120, 'wk');
+      const run = emoji(L, '🏃', 34);
+      return { wk, run, c: chip(L, (o.label || '') + ' 성적표') };
+    },
+    frame(t, s) {
+      const k = seg(t, 0.03, 0.85); fill(s.wk, k);
+      at(s.run, lerp(30, 92, k), 96 - Math.abs(Math.sin(t * 22)) * 5, 1, 1, 0, true);
+      showChip(s.c, t);
+    },
+  },
+  lab: {
+    cap0: () => '실험 중…', cap1: (o) => (o.ok ? '실험 성공' : '일부 실패'),
+    setup(L, o) {
+      const pl = emoji(L, o.place || '🔬', 58); at(pl, 16, 100);
+      return { cells: slots(L, 5, 36, 68, 88).concat(slots(L, 5, 36, 68, 112)), who: person(L, o.who), c: chip(L, o.ok ? '기술력 상승' : '일부만 건짐', !o.ok) };
+    },
+    frame(t, s, o) { fill(s.cells, seg(t, 0.05, 0.8), (i) => (o.ok || i % 3 ? 'ok' : 'bad')); nod(s.who, t); showChip(s.c, t); },
+  },
+  demand: {
+    cap0: () => '기관 주문을 받는 중…', cap1: () => '수요예측 마감',
+    setup(L, o) {
+      const bars = []; for (let i = 0; i < 9; i++) { const b = mk(L, 'pa vb'); b.style.left = (10 + i * 7.5) + '%'; bars.push(b); }
+      const num = mk(L, 'pa big'); return { bars, num, who: person(L, o.who), c: chip(L, '경쟁률 ' + Number(o.n).toLocaleString('ko-KR') + ' : 1') };
+    },
+    frame(t, s, o) {
+      const k = seg(t, 0.05, 0.82), lim = Math.min(1, o.n / 1000);
+      s.bars.forEach((b, i) => { const h = Math.max(2, (0.35 + 0.65 * ((i * 37) % 11) / 10) * 92 * lim * clamp01(k * 1.5 - i * 0.06)); b.style.height = h + 'px'; b.style.top = (150 - h) + 'px'; });
+      s.num.textContent = Math.round(o.n * k).toLocaleString('ko-KR') + ' : 1'; at(s.num, 40, 52, 1, 1 - seg(t, 0.78, 0.84));
+      nod(s.who, t); showChip(s.c, t);
+    },
+  },
+  bell: {
+    dur: 2900, cap0: () => '개장 종이 울립니다…', cap1: (o) => '시초가 ' + Number(o.open).toLocaleString('ko-KR') + '원',
+    setup(L, o) {
+      const bell = emoji(L, '🔔', 52);
+      const ns = 'http://www.w3.org/2000/svg', sv = document.createElementNS(ns, 'svg'); sv.setAttribute('viewBox', '0 0 100 100'); sv.setAttribute('preserveAspectRatio', 'none');
+      const base = document.createElementNS(ns, 'line'); base.setAttribute('x1', 28); base.setAttribute('x2', 78); base.setAttribute('y1', 62); base.setAttribute('y2', 62); base.setAttribute('stroke', '#3A5266'); base.setAttribute('stroke-width', '0.8');
+      const pl = document.createElementNS(ns, 'polyline'); pl.setAttribute('fill', 'none'); pl.setAttribute('stroke', o.open >= o.px0 ? '#9FD9C5' : '#F7B69E'); pl.setAttribute('stroke-width', '2.2'); pl.setAttribute('stroke-linejoin', 'round'); pl.setAttribute('vector-effect', 'non-scaling-stroke');
+      base.setAttribute('vector-effect', 'non-scaling-stroke');
+      sv.appendChild(base); sv.appendChild(pl); L.appendChild(sv);
+      const lb = mk(L, 'pa lbl'); lb.textContent = '공모가 ' + Number(o.px0).toLocaleString('ko-KR') + '원';
+      const ch = (o.open / o.px0 - 1) * 100;
+      return { bell, pl, lb, who: person(L, o.who === '🔔' ? '🧑‍💼' : o.who), c: chip(L, '시초가 ' + (ch >= 0 ? '+' : '') + Math.round(ch) + '% · ' + Number(o.open).toLocaleString('ko-KR') + '원', ch < 0) };
+    },
+    frame(t, s, o) {
+      at(s.bell, 14, 96, 1, 1, t < 0.35 ? Math.sin(t * 60) * 18 * (1 - t / 0.35) : 0);
+      const k = seg(t, 0.3, 0.82), up = o.open >= o.px0, span = Math.min(30, 10 + Math.abs(o.open / o.px0 - 1) * 90);
+      const pts = []; const N = Math.max(1, Math.floor(k * 20));
+      for (let i = 0; i <= N; i++) { const x = 28 + i * 2.5; const y = 62 - (up ? 1 : -1) * (i / 20) * span + Math.sin(i * 1.7) * 3 * (1 - i / 20); pts.push(x.toFixed(1) + ',' + y.toFixed(1)); }
+      s.pl.setAttribute('points', pts.join(' '));
+      at(s.lb, 53, 136);
+      nod(s.who, t); showChip(s.c, t);
+    },
+  },
 };
-
 // ---------- 재생 ----------
 function off() { try { return localStorage.getItem('ceo-anim-off') === '1'; } catch (e) { return false; } }
 function finish() {
   if (!cur) return;
-  cancelAnimationFrame(raf); const el = document.getElementById('anim'); if (el) el.remove();
-  const done = cur.done; cur = null; if (done) done();
+  const c = cur; cur = null;
+  cancelAnimationFrame(c.raf);
+  if (c.layer && c.layer.parentNode) c.layer.remove();
+  if (c.host) c.host.classList.remove('busy');
+  if (c.done) c.done();
 }
-function play(o, done) {
+// o: { a: 종류, ...값, who: 인물 이모지, place: 장소 이모지 }, host: 장면 카드(.stage)
+function play(o, host, done) {
   const sc = o && SC[o.a];
-  if (!sc || off()) { if (done) done(); return; }
+  if (!sc || off() || !host) { if (done) done(); return; }
   if (cur) finish();
-  const el = document.createElement('div'); el.id = 'anim'; el.className = 'on';
-  el.innerHTML = '<div class="win"><div class="tb"><span></span><b>×</b></div><canvas width="' + W + '" height="' + H + '"></canvas><div class="cap"></div><div class="pb"><i></i></div><div class="hint">누르면 넘어갑니다</div></div>';
-  el.querySelector('.tb span').textContent = sc.title;
-  document.body.appendChild(el);
-  el.addEventListener('click', (e) => { e.stopPropagation(); finish(); });
-  ctx = el.querySelector('canvas').getContext('2d'); ctx.imageSmoothingEnabled = false;
-  const cap = el.querySelector('.cap'), bar = el.querySelector('.pb i');
-  const dur = sc.dur || 2700, t0 = performance.now(); let fr = 0;
-  const me = cur = { done };
+  host.classList.add('busy');
+  const L = mk(host, 'proc');
+  const cap = mk(L, 'pcap'), bar = mk(L, 'pbar'), barIn = mk(bar, 'pbi');
+  const st = sc.setup(L, o);
+  const dur = sc.dur || 2400, t0 = performance.now();
+  const me = cur = { layer: L, host, done, raf: 0 };
+  L.addEventListener('click', (e) => { e.stopPropagation(); if (cur === me) finish(); });
   const step = (now) => {
-    if (cur !== me) return; // 이미 건너뛴 장면
+    if (cur !== me) return;
     const t = Math.min(1, (now - t0) / dur);
-    ctx.clearRect(0, 0, W, H); sc.draw(t, o, fr++);
+    sc.frame(t, st, o);
     cap.textContent = t < 0.85 ? sc.cap0(o) : sc.cap1(o);
-    bar.style.width = Math.round(t * 100) + '%';
-    if (t >= 1) { setTimeout(() => { if (cur === me) finish(); }, 650); return; }
-    raf = requestAnimationFrame(step);
+    barIn.style.width = (t * 100) + '%';
+    if (t >= 1) { setTimeout(() => { if (cur === me) finish(); }, 550); return; }
+    me.raf = requestAnimationFrame(step);
   };
-  raf = requestAnimationFrame(step);
+  me.raf = requestAnimationFrame(step);
 }
 C.anim = { play, finish, off, types: Object.keys(SC), playing: () => !!cur };
 })();

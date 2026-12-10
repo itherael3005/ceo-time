@@ -76,7 +76,7 @@ const LBL = {
   'st.bankTrust': ['은행 신뢰', ''], 'st.invTrust': ['투자자 신뢰', ''], 'st.custTrust': ['거래처 신뢰', ''], 'st.comp': ['경쟁 압력', ''],
 };
 const MODL = { apWeeks: '대금 지급 기간', demand: '판매', mat: '원자재값', proc: '가공비', prodCap: '생산 능력', price: '판매가', payroll: '인건비', arSlow: '외상 회수 속도', mfg: '공장 고정비', ad: '광고 효과 비용' };
-const FLAGL = { rival: '경쟁사 진입', reg: '규제 대응 완료', secure: '보안 점검', ipoPitch: '증권사 수수료 할인', unionAngry: '노조 불만', creditIns: '신용보험', ins: '제조물 보험', fxHedge: '환율 고정', matContract: '원자재 장기계약', retain: '핵심 인력 성과급', maint: '설비 정비 강화', fixedRate: '고정금리', certified: '안전 인증', intel: '경쟁사 정보', export: '해외 판로', listingPrep: '상장 준비팀', creditLine: '한도 약정' };
+const FLAGL = { epr: '포장재 대응', fireSafe: '방재 설비', chipStock: '칩 선매입', preCert: '사전 시험', pbPrep: '자사 판촉', priorArt: '선행기술 조사', selfCheck: '자체 재측정', rival: '경쟁사 진입', reg: '규제 대응 완료', secure: '보안 점검', ipoPitch: '증권사 수수료 할인', unionAngry: '노조 불만', creditIns: '신용보험', ins: '제조물 보험', fxHedge: '환율 고정', matContract: '원자재 장기계약', retain: '핵심 인력 성과급', maint: '설비 정비 강화', fixedRate: '고정금리', certified: '안전 인증', intel: '경쟁사 정보', export: '해외 판로', listingPrep: '상장 준비팀', creditLine: '한도 약정' };
 
 function getPath(S, path) { const [a, k] = path.split('.'); return [S[a], k]; }
 const M = (x) => Math.round(x * 100);

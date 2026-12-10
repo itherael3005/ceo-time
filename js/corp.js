@@ -8,11 +8,11 @@ const { clamp, eok, num } = E;
 const sig = (x) => 1 / (1 + Math.exp(-x));
 
 // ---------- 상장 ----------
-// 주관사 성격(게임 값): 수수료, 기관 수요 배수, 희망가 밴드 배수, 예비심사 통과 가산, 계약 때 드는 실사 비용(억)
+// 주관사 성격(게임 값): 수수료, 기관 수요 배수, 희망가 밴드 배수, 예비심사 통과 가산, 계약 때 드는 착수금(억)
 const UW = {
-  big: { name: '대형 증권사', fee: 0.030, dem: 1.30, band: 1.00, bonus: 0.08, cost: 5 },
-  mid: { name: '중형 증권사', fee: 0.022, dem: 1.00, band: 1.06, bonus: 0, cost: 3 },
-  small: { name: '소형 증권사', fee: 0.015, dem: 0.75, band: 1.00, bonus: -0.05, cost: 2 },
+  big: { name: '대형 증권사', fee: 0.030, dem: 1.30, band: 1.00, bonus: 0.08, cost: 2 },
+  mid: { name: '중형 증권사', fee: 0.022, dem: 1.00, band: 1.06, bonus: 0, cost: 1.5 },
+  small: { name: '소형 증권사', fee: 0.015, dem: 0.75, band: 1.00, bonus: -0.05, cost: 1 },
 };
 const STEPS = ['ipo_uw', 'ipo_review', 'ipo_book', 'ipo_price', 'ipo_day'];
 const STEPN = ['주관사 고르기', '예비심사', '수요예측', '공모가 결정', '상장일'];
@@ -21,7 +21,7 @@ const SPLIT = 20;    // 상장 전 액면분할(주식 수 20배, 지분율은 �
 
 function canStart(S) {
   if (S.pub || S.ipo || S.over) return false;
-  const v = E.valuation(S); return v.value >= 1000000 && E.listing(S, v).ok;
+  const v = E.valuation(S); return v.value >= E.K.list.val && E.listing(S, v).ok;
 }
 const ready = (S) => !!S.ipo && S.week >= S.ipo.wait;
 const tileOn = (S) => canStart(S) || ready(S);

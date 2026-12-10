@@ -9,13 +9,18 @@ const K = {
   baseRate: 0.052, payroll: 55, mfgFixed: 50, capBase: 23000, mfgPerSlot: 50 / 21000,
   adLv: [10, 25, 40, 60, 90], rndLv: [8, 25, 40, 60],
   season: [0.92, 0.90, 0.95, 1.0, 1.0, 0.97, 0.95, 0.98, 1.05, 1.06, 1.12, 1.10],
-  phaseDem: { boom: 1.07, normal: 1.0, bust: 0.90 },
+  phaseDem: { boom: 1.07, normal: 1.0, bust: 0.86 }, // 3판: 불황 분기 판매 −14%(2판 −10%)
   phaseMult: { boom: 1.2, normal: 1.0, bust: 0.72 },
   phaseName: { boom: '호황', normal: '보통', bust: '불황' },
   mktGrowth: 0.03,
-  prem: { ins: 4, creditIns: 2, fxHedge: 1, retain: 6, maint: 3, certified: 1 },
+  prem: { ins: 4, creditIns: 2, fxHedge: 1, retain: 6, maint: 3, certified: 1, matContract: 6 }, // 주당 유지비(백만 원)
   cushion: 300,
   oustStake: 0.30, // 이 밑으로 지분이 떨어지면 긴급 이사회(재신임 표결)가 열린다
+  // 3판: 상장 문턱과 현금 압박(게임 값)
+  list: { val: 600000, stake: 0.25, growth: 5 }, // 상장 추진: 회사 가치 6,000억 + 지분 25% + 매출 성장 5% (+ 세전이익·자기자본·흑자·버틸 달)
+  rescueTrust: 0.12,   // 긴급 대출 한 번마다 은행 신뢰 −0.12
+  bailoutMax: 1,       // 구제 투자는 한 회사에 한 번뿐
+  bailoutVal: 300000,  // 적자 회사라도 회사 가치 3,000억 이상이면 구제 투자를 받음
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -353,19 +358,26 @@ function rescue(S) {
   let short = -b.cash;
   const room = creditRoom(S);
   const take = Math.min(room, short + K.cushion);
-  if (take > 0) { ops.borrow(S, take, 0.03); out.loan = take; S.notes.push('현금이 모자라 은행에서 긴급 대출 ' + eok(take) + '을 받았습니다(금리 가산).'); }
+  if (take > 0) {
+    ops.borrow(S, take, 0.03); out.loan = take;
+    S.st.bankTrust = clamp(S.st.bankTrust - K.rescueTrust, 0.5, 1.5); // 긴급 대출을 쓸수록 다음 한도가 준다
+    S.notes.push('현금이 모자라 은행에서 긴급 대출 ' + eok(take) + '을 받았습니다(금리 가산, 은행 신뢰 하락).');
+  }
   if (b.cash >= 0) { S.p.rescued++; return out; }
-  const v = valuation(S).value;
-  if (v >= 20000) {
+  // 구제 투자자는 '살아날 회사'에만, 두 번까지만 돈을 댄다: 최근 4분기 영업이익이 흑자이거나 회사 가치가 기준 이상
+  const v = valuation(S);
+  S.p.bailouts = S.p.bailouts || 0;
+  if (S.p.bailouts < K.bailoutMax && (v.ebit4 > 0 || v.value >= K.bailoutVal)) {
+    S.p.bailouts++;
     const amt = -b.cash + 3000;
-    const pre = 0.5 * v;
+    const pre = 0.4 * v.value;
     const pct = amt / (pre + amt) * 100;
     ops.equity(S, amt, pct); out.equity = amt; out.pct = pct; S.p.rescued++;
     mark(S, '구제 투자 ' + eok(amt) + ' (지분 ' + num(pct) + '% 내줌)');
     S.notes.push('은행도 막혀 구제 투자를 받았습니다: ' + eok(amt) + ', 지분 ' + num(pct) + '%를 내줬습니다(내 지분 ' + num(stake(S) * 100) + '%).');
     return out;
   }
-  S.over = { kind: 'bankrupt', text: '현금이 바닥났고 은행도 투자자도 돈을 대주지 않았습니다. 회사는 법정관리로 넘어갔습니다.' };
+  S.over = { kind: 'bankrupt', text: '현금이 바닥났고 은행도 투자자도 돈을 대주지 않았습니다' + (S.p.bailouts >= K.bailoutMax ? '(구제 투자는 이미 한 번 받았습니다)' : '(적자 회사라 구제 투자자가 없었습니다)') + '. 회사는 법정관리로 넘어갔습니다.' };
   out.bankrupt = true; return out;
 }
 // 해임은 한 길뿐이다: 이사회(상장 뒤엔 주주총회) 표결. 지분이 30% 밑으로 떨어지면 긴급 이사회를 잡아 둔다.
@@ -508,12 +520,12 @@ function listing(S, val) {
   const items = [
     { t: '최근 4분기 세전이익 120억 이상', now: eok(pre4), ok: pre4 >= 12000 },
     { t: '자기자본 400억 이상', now: eok(eq), ok: eq >= 40000 },
-    { t: '연 매출 성장률 10% 이상', now: num(val.growth) + '%', ok: val.growth >= 10 },
-    { t: '내 지분 35% 이상(경영권)', now: num(stake(S) * 100) + '%', ok: stake(S) >= 0.35 },
+    { t: '연 매출 성장률 ' + K.list.growth + '% 이상', now: num(val.growth) + '%', ok: val.growth >= K.list.growth },
+    { t: '내 지분 ' + Math.round(K.list.stake * 100) + '% 이상(경영권)', now: num(stake(S) * 100) + '%', ok: stake(S) >= K.list.stake },
     { t: '최근 두 분기 연속 흑자', now: last2 ? '예' : '아니오', ok: last2 },
     { t: '버틸 수 있는 달 4개월 이상', now: num(runway(S)) + '개월', ok: runway(S) >= 4 },
   ];
-  return { items, ok: items.every((x) => x.ok), cap1jo: val.value >= 1000000, vcap: val.value };
+  return { items, ok: items.every((x) => x.ok), capOk: val.value >= K.list.val, vcap: val.value };
 }
 function grade(r) {
   let s = 0;

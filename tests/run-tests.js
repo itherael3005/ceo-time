@@ -157,6 +157,14 @@ for (const ci of [0, 1, 2]) {
   ok(S.tl.some((x) => /해임/.test(x.text)), '연혁에 해임 없음');
   const N = D.newCompany(S); ok(N.history.length === 1 && N.history[0].kind === 'fired' && N.flow.k !== 'over', '해임 뒤 새 회사 안 됨');
 }
+{ // 파산: 적자 회사가 현금이 바닥나면 은행 한도·구제 투자 모두 막혀 파산(3판 현금 압박)
+  const S = E.newGame(77); D.start(S); toHq(S);
+  S.qh.slice(-4).forEach((q) => { q.ebit = -3000; q.ni = -3000; });
+  S.st.bankTrust = 0.5; E.post(S, [['sga', 30000], ['cash', -30000]], 'opex');
+  S.flow = { k: 'run', q: [{ t: 'endWeek' }] }; D.pop(S);
+  ok(S.over && S.over.kind === 'bankrupt', '적자·한도 바닥 회사가 파산하지 않음 (' + (S.over && S.over.kind) + ')');
+  ok(!E.bsErrors(S).length, '파산 장부 불일치');
+}
 { // 매각 엔딩
   const S = bigCo(55); toHq(S);
   const X = { shows: [], anims: [], text: null }; Cp.act(S, { op: 'sell', mul: 1.25 }, X);
