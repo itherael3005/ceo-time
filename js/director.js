@@ -48,6 +48,7 @@ function buildV(S) {
     adCost: E.adSpend(S) / 100,
     min: Math.min, max: Math.max, round: Math.round,
     listed: !!S.pub, ipv: () => C.corp.ipoView(S), bdv: () => C.corp.boardView(S),
+    lines: (S.lines || []).length, oldLines: E.look(S).old,
   };
   // 재고가 몇 주치인가
   const ed = S.prod.reduce((a, p) => a + S.ed[p.id] * p.slot, 0) || 1;
@@ -91,6 +92,11 @@ function applyFx(S, fx, V, X) {
       case 'ipo': case 'board': case 'sell': C.corp.act(S, f, X); break;
       case 'convert': { const x = ops.convert(S, M(val('amt')), val('pct')); if (x) { shows.push('빚 ' + eok(x) + ' → 주식'); E.mark(S, '전환사채 ' + eok(x) + ' 주식 전환'); X.anims.push({ a: 'stamp', t: '전환', s: '빚 ' + eok(x) + ' → 주식' }); } break; }
       case 'dividend': { const x = ops.dividend(S, M(val('amt'))); if (x) { shows.push('배당 ' + eok(x)); X.anims.push({ a: 'stamp', t: '배당', s: '배당 ' + eok(x) }); } break; }
+      case 'renew': { // 가장 오래된 라인을 새것으로
+        const on = S.lines.filter((l) => l.on).sort((a, b) => a.w - b.w)[0];
+        if (on) { on.w = S.week; on.k = 'new'; shows.push('낡은 라인 1개 교체'); E.mark(S, '낡은 라인 교체'); X.anims.push({ a: 'build', n: on.s, renew: true }); }
+        break;
+      }
       case 'later': S.later.push({ id: f.id, week: S.week + (f.weeks || 8) }); break;
       case 'px': if (S.pub) { const m = val('mul'); S.pub.px = Math.max(100, Math.round(S.pub.px * m)); shows.push('주가 ' + (m >= 1 ? '+' : '') + num((m - 1) * 100) + '%'); } break;
       case 'cashout': { // 내 주식 일부를 팖: 회사 장부와 무관, 내 통장으로
@@ -106,7 +112,7 @@ function applyFx(S, fx, V, X) {
       case 'buyback': ops.buyback(S, M(val('amt')), val('pct')); X.anims.push({ a: 'stamp', t: '소각', s: '자사주 ' + num(val('pct')) + '% 소각' }); break;
       case 'spend': ops.spend(S, M(val('amt')), f.to, f.key); break;
       case 'gain': ops.gain(S, M(val('amt'))); break;
-      case 'capex': ops.capex(S, M(val('amt')), f.slots !== undefined ? val('slots') : 0); if (f.slots) { shows.push('생산 능력 +' + num(val('slots')) + '칸'); if (val('slots') >= 3000) E.mark(S, '생산 라인 증설 (' + num(val('amt')) + '억)'); if (val('slots') >= 1000) X.anims.push({ a: 'build', n: val('slots') }); } break;
+      case 'capex': ops.capex(S, M(val('amt')), f.slots !== undefined ? val('slots') : 0); if (f.slots && val('slots') > 0) { shows.push('생산 능력 +' + num(val('slots')) + '칸(' + E.K.buildWeeks + '주 뒤 가동)'); E.mark(S, (val('slots') >= 6000 ? '해외 공장 인수' : val('slots') >= 3000 ? '새 생산 라인 착공' : '중고 라인 도입') + ' (' + num(val('amt')) + '억)'); X.anims.push({ a: 'build', n: val('slots') }); } break;
       case 'wo': { const x = ops.writeoffAR(S, M(val('amt'))); if (x) shows.push('받을 돈 ' + eok(x) + ' 손실'); break; }
       case 'wd': { const x = ops.writedownInv(S, M(val('amt'))); if (x) shows.push('재고 ' + eok(x) + ' 폐기'); break; }
       case 'set': case 'add': case 'mul': {
@@ -258,7 +264,7 @@ D.choose = function (S, idx) {
   const ch = def.choices[idx];
   if (!ch) throw new Error('없는 선택');
   if (ch.c && !ev(ch.c, V)) return null;
-  const before = E.snapshot(S);
+  const before = E.snapshot(S), look0 = E.look(S);
   const b0 = { stake: E.stake(S), cash: S.bal.cash };
   let out, p = null, rolled = null;
   if (step.kind === 'forecast') { out = { r: ch.r, fx: ch.fx }; }
@@ -288,13 +294,24 @@ D.choose = function (S, idx) {
   if (Math.abs(ds) >= 0.05) changes.push({ t: '내 지분', v: (ds > 0 ? '+' : '') + num(ds) + '%p → ' + num(E.stake(S) * 100) + '%', bad: ds < 0 });
   const dv = (after.value - before.value) / 100;
   if (Math.abs(dv) >= 1) changes.push({ t: '회사 가치', v: (dv > 0 ? '+' : '') + num(dv) + '억', bad: dv < 0 });
+  // 쌓이는 상태의 전→후(라인·직원·제품·거래처·기술 단계)
+  const look1 = E.look(S), lk = lookDiff(look0, look1);
+  for (const c of lk) changes.unshift(c);
   for (const s of shows) changes.push({ t: s, v: '', bad: /−|손실|폐기|▼|악화/.test(s) });
   const title = step.kind === 'event' ? '급한 보고' : step.kind === 'forecast' ? '대비' : (step.label || def.label || '');
+  if (lk.length && X.anims.length) X.anims[0].delta = lk[0].t + ' ' + lk[0].v;
   const res = { text, reply, changes, bad: !!out.bad || !!(S.over && S.over.kind !== 'ipo'), p: p === null ? null : Math.round(p * 100), rolled, choice: tpl(ch.t, V), title, anims: X.anims };
   S.mlog.push({ title: res.title + (step.kind === 'place' ? '' : ''), what: tpl(ch.t, V), text: summarize(res, text), bad: res.bad });
   S.flow = { k: 'result', res, q: fl.q };
   return res;
 };
+function lookDiff(a, b) {
+  const out = [], row = (t, x, y, unit, extra) => { if (x !== y) out.push({ t, v: num(x) + ' → ' + num(y) + unit + (extra || ''), bad: y < x, look: true }); };
+  row('라인', a.lines, b.lines, '개', b.building > a.building ? '(공사 중 ' + b.building + ')' : '');
+  row('직원', a.head, b.head, '명'); row('제품', a.prod, b.prod, '개'); row('거래처', a.cust, b.cust, '곳'); row('기술', a.lv, b.lv, '단계');
+  return out;
+}
+D.lookDiff = lookDiff;
 function summarize(res, text) {
   const parts = res.changes.filter((c) => c.t === '현금' || c.t === '내 지분').map((c) => c.t + ' ' + c.v.split(' →')[0]);
   const sh = res.changes.filter((c) => !['현금', '내 지분', '회사 가치'].includes(c.t)).map((c) => c.t + (c.v ? ' ' + c.v : '')).slice(0, 2);
@@ -432,6 +449,7 @@ D.start = function (S) { D.startWeek(S); return S; };
 
 D.startWeek = function (S) {
   if (S.over) { S.flow = { k: 'over' }; return; }
+  S.lookPrev = S.look0 || E.look(S); S.look0 = E.look(S); // 본사 화면의 '+1'은 지난주 시작과 견준 것
   const w = S.week;
   const annual = w % 48 === 0 && w > 0;
   const pre = []; // 지분이 30% 밑으로 떨어졌으면 그 주 맨 앞에 긴급 이사회(해마다 표결이 있는 주는 그것으로 갈음)

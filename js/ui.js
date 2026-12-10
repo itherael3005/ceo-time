@@ -81,16 +81,51 @@ function ipoTile() {
   const sub = on ? (S.ipo ? (st + 1) + '/5 · ' + nm : eok(E.K.list.val) + ' + 요건 6개 충족 · 5단계 절차') : '다음 단계(' + nm + ')까지 ' + (S.ipo.wait - S.week) + '주';
   return `<button class="tile wide ipo" data-act="tile" data-id="ipo"${on ? '' : ' disabled'}><div class="e">🔔</div><div><div class="n">상장 추진</div><small>${esc(sub)}</small></div></button>`;
 }
-function hqView() {
-  const V = A.buildV(S);
+// ---------- '우리 회사' 한눈 보기: 쌓이는 상태(라인·직원·제품·거래처·기술)와 지난주보다 늘어난 것 ----------
+function lineCls(l) { return !l.on ? 'build' : S.week - l.w >= E.K.oldWeeks ? 'old' : S.week - l.w < 12 ? 'fresh' : 'on'; }
+function lookCard() {
+  const L = E.look(S), P = S.lookPrev || L;
+  const d = (k) => (L[k] > P[k] ? `<b class="plus">+${num(L[k] - P[k])}</b>` : L[k] < P[k] ? `<b class="minus">${num(L[k] - P[k])}</b>` : '');
+  const row = (k, icons, val, key) => `<div class="lrow${key && L[key] !== P[key] ? ' hot' : ''}"><span class="lk">${k}</span><span class="li">${icons}</span><span class="lv">${val}${key ? d(key) : ''}</span></div>`;
+  const util = Math.round((S.lastUtil || 0) * 100);
+  const lines = S.lines.map((l) => `<i class="ln ${lineCls(l)}"></i>`).join('');
+  const ppl = '<em>🧑</em>'.repeat(Math.min(10, Math.ceil(L.head / 30)));
+  const shops = '<em>🏬</em>'.repeat(Math.min(8, Math.ceil(L.cust / 8))) + (L.exp ? '<em>🌏</em>' : '');
+  const lv = Array.from({ length: Math.max(5, L.lv) }, (_, i) => `<i class="dot${i < L.lv ? ' on' : ''}"></i>`).join('');
+  let h = `<div class="look"><div class="lh"><span>우리 회사</span><span class="lg"><i class="ln on"></i>가동 <i class="ln build"></i>공사 중 <i class="ln old"></i>낡음</span></div>`;
+  h += row('공장', lines, `라인 ${L.lines} · 가동 ${util}%`, 'lines');
+  h += row('직원', ppl, `${num(L.head)}명`, 'head');
+  h += row('제품', S.prod.map((p) => `<em>${p.emoji}</em>`).join(''), `${L.prod}개`, 'prod');
+  h += row('판로', shops, `거래처 ${L.cust}곳`, 'cust');
+  h += row('기술', lv, `${L.lv}단계`, 'lv');
+  return h + '</div>';
+}
+function tileStatus(id) {
+  const L = E.look(S);
+  switch (id) {
+    case 'factory': return `라인 ${L.lines}${L.building ? '(공사 ' + L.building + ')' : ''} · 가동 ${Math.round((S.lastUtil || 0) * 100)}%`;
+    case 'hr': return `직원 ${num(L.head)}명`;
+    case 'lab': return `기술 ${L.lv}단계 · 제품 ${L.prod}`;
+    case 'customer': return `거래처 ${L.cust}곳${L.exp ? ' · 해외' : ''}`;
+    case 'bank': return `빌린 돈 ${eok(S.bal.debt)}`;
+    case 'investor': return `내 지분 ${num(E.stake(S) * 100)}%`;
+    case 'press': return `브랜드 ${Math.round(S.st.brand * 100)}`;
+    case 'holder': return `투자자 신뢰 ${Math.round(S.st.invTrust * 100)}`;
+    case 'rest': return `체력 ${Math.round(S.st.energy)}`;
+    case 'hq': { const v = E.valuation(S); return `상장 요건 ${E.listing(S, v).items.filter((x) => x.ok).length}/6`; }
+    default: return null;
+  }
+}
+function hqView() {  const V = A.buildV(S);
   const notes = S.notes.splice(0, S.notes.length);
   let h = '<div class="hqh"><span>이번 주 갈 곳을 고르세요</span><span>시장 ' + E.K.phaseName[S.market.phase] + '</span></div>';
   if (notes.length) h += notes.map((n) => `<div class="memo">비서실 메모 · ${esc(n)}</div>`).join('');
+  h += lookCard();
   h += ipoTile();
   h += '<div class="tiles">';
   for (const p of C.data.places) {
     const tg = tileTag(V, p.id);
-    h += `<button class="tile${p.id === 'rest' ? ' rest' : ''}" data-act="tile" data-id="${p.id}">${tg ? `<span class="tg">${tg}</span>` : ''}<div class="e">${p.emoji}</div><div class="n">${p.name}</div><small>${p.hint}</small></button>`;
+    h += `<button class="tile${p.id === 'rest' ? ' rest' : ''}" data-act="tile" data-id="${p.id}">${tg ? `<span class="tg">${tg}</span>` : ''}<div class="e">${p.emoji}</div><div class="n">${p.name}</div><small>${esc(tileStatus(p.id) || p.hint)}</small></button>`;
   }
   h += '</div>';
   const low = S.st.energy < 30;
@@ -158,8 +193,11 @@ function reportHTML(r, withNext) {
 회사 가치 = 영업가치 ${eok(v.ev)} + 현금 ${eok(v.cash)} − 빌린 돈 ${eok(v.debt)} = <b>${eok(v.value)}</b><br>
 <span style="color:#A9B6C0">배수는 매출 성장률 ${num(v.growth)}%와 시장 국면(${E.K.phaseName[r.phase]}), 투자자 신뢰에 따라 달라집니다. 게임 안의 값입니다.</span></div></div>`;
   h += `<div class="panel"><h4>내 지분 가치</h4><table class="t"><tr><td>내 지분</td><td>${num(r.stake * 100)}%</td><td class="${r.stake < r.prev.stake ? 'dn' : 'up'}">${r.prev.stake ? (r.stake >= r.prev.stake ? '+' : '') + num((r.stake - r.prev.stake) * 100) + '%p' : ''}</td></tr><tr class="sum"><td>내 지분 가치</td><td>${eok(r.myValue)}</td><td class="${dm < 0 ? 'dn' : 'up'}">${sgn(dm)}</td></tr></table></div>`;
-  const pl = r.pl;
-  h += `<div class="panel"><h4>분기 손익</h4><table class="t"><tr><th></th><th>이번 분기</th><th>지난 분기</th></tr>${tableRows([
+  if (r.look && r.prev && r.prev.look) {
+    const a = r.prev.look, b = r.look, rows = [['라인', 'lines', '개'], ['직원', 'head', '명'], ['제품', 'prod', '개'], ['거래처', 'cust', '곳'], ['기술', 'lv', '단계']];
+    h += `<div class="panel"><h4>지난 분기 대비 달라진 것</h4><table class="t">${rows.map(([n, k, u]) => { const x = b[k] - a[k]; return `<tr><td>${n}</td><td>${num(a[k])} → ${num(b[k])}${u}</td><td class="${x > 0 ? 'up' : x < 0 ? 'dn' : ''}">${x ? (x > 0 ? '+' : '') + num(x) : '그대로'}</td></tr>`; }).join('')}</table></div>`;
+  }
+  const pl = r.pl;  h += `<div class="panel"><h4>분기 손익</h4><table class="t"><tr><th></th><th>이번 분기</th><th>지난 분기</th></tr>${tableRows([
     ['매출', eok(pl.rev), eok(r.prev.rev)],
     ['매출원가', '-' + eok(pl.cogs), ''],
     ['매출총이익', eok(pl.gp), ''],
@@ -217,7 +255,7 @@ function overView() {
 <tr><td>손에 쥔 돈 (구주 매출·매각 대금)</td><td>${eok(end.cash)}</td></tr>
 <tr class="sum"><td>합계</td><td>${eok(end.wealth)}</td></tr></table>
 <div style="font-size:11px;color:#A9B6C0;margin-top:5px">등급 S 1조 이상 · A 5,000억 · B 2,000억 · C 700억 · D 100억 (시작할 때 내 몫 약 560억)</div></div>`;
-  h += `<div class="panel"><h4>회사 연혁</h4><div class="hist">${S.tl.slice(-10).map((x) => `<div class="row"><span style="color:#9EC5DC">${esc(E.monthLabel(x.week))}</span> · ${esc(x.text)}</div>`).join('')}</div></div>`;
+  h += `<div class="panel"><h4>회사 연혁</h4><div class="hist">${S.tl.slice(-10).map((x) => `<div class="row"><span style="color:#9EC5DC">${esc(E.weekLabel(x.week))}</span> · ${esc(x.text)}</div>`).join('')}</div></div>`;
   if (o.kind === 'ipo') return h + `<button class="btn" data-act="cont">상장사 사장으로 계속</button><button class="btn ghost" data-act="newco">새 회사 세우기</button>`;
   return h + `<button class="btn" data-act="newco">새 회사로 다시 시작</button>`;
 }
@@ -250,7 +288,7 @@ function ovHistory() {
   let h = `<div class="h3">연혁</div><div class="sub">지금까지의 회사들</div><div class="hist">`;
   for (const x of S.history) h += `<div class="row"><b>${esc(x.name)}</b> (${x.n}번째) · ${x.quarters}분기 · ${(ENDK[x.kind] || [x.kind])[0]}${x.listed && x.kind !== 'ipo' ? ' (상장사)' : ''}${x.grade ? ' · 등급 ' + x.grade : ''}<br><span style="color:#A9B6C0">최고 ${eok(x.peak)} · 마지막 ${eok(x.final)}${x.wealth !== undefined ? ' · 내 몫 ' + eok(x.wealth) : ''}</span></div>`;
   h += `<div class="row"><b>${esc(S.co.name)}</b> (${S.co.n}번째, 지금) · ${S.hist.q.length}분기${S.pub ? ' · 상장사' : ''}<br><span style="color:#A9B6C0">최고 ${eok(S.peak || 0)}</span></div>`;
-  h += `<div class="row" style="color:#A9B6C0">${S.tl.slice(-8).map((x) => esc(E.monthLabel(x.week)) + ' ' + esc(x.text)).join('<br>')}</div>`;
+  h += `<div class="row" style="color:#A9B6C0">${S.tl.slice(-8).map((x) => esc(E.weekLabel(x.week)) + ' ' + esc(x.text)).join('<br>')}</div>`;
   h += `</div><div class="panel"><h4>분기별 회사 가치</h4><table class="t"><tr><th></th><th>회사 가치</th><th>등급</th></tr>${S.hist.q.slice(-12).map((q) => `<tr><td>${esc(q.label)}</td><td>${eok(q.val)}</td><td>${q.grade}</td></tr>`).join('') || '<tr><td colspan="3" class="lg">아직 없음</td></tr>'}</table></div>`;
   overlay(h);
 }

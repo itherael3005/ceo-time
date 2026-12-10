@@ -21,6 +21,8 @@ const K = {
   rescueTrust: 0.12,   // 긴급 대출 한 번마다 은행 신뢰 −0.12
   bailoutMax: 1,       // 구제 투자는 한 회사에 한 번뿐
   bailoutVal: 300000,  // 적자 회사라도 회사 가치 3,000억 이상이면 구제 투자를 받음
+  // 4판: 눈에 보이는 회사 상태(게임 값)
+  lineSlots: 4600, buildWeeks: 4, oldWeeks: 300, headBase: 150, custBase: 30,
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -151,10 +153,28 @@ function migrate(S) {
   S.counters.board = S.counters.board || { votes: 0, fails: 0 };
   S.counters.seenIds = S.counters.seenIds || {};
   S.mile = S.mile || 0;
+  if (!S.lines) { // 2·3판 저장: 지금 생산 칸을 기존 라인으로 나눠 채운다
+    const n = Math.max(1, Math.round(S.cap / K.lineSlots)), each = Math.floor(S.cap / n);
+    S.lines = []; for (let i = 0; i < n; i++) S.lines.push({ s: i === n - 1 ? S.cap - each * (n - 1) : each, w: (S.week || 0) - 200, ready: -1, on: true, k: 'base' });
+  }
   S.v = 2;
   return S;
 }
-function mark(S, text) { S.tl.push({ week: S.week, text }); if (S.tl.length > 60) S.tl.splice(1, 1); }
+function mark(S, text) { // 같은 주에 같은 줄이 또 오면 한 줄로 합쳐 '×2'로 적는다
+  const last = S.tl[S.tl.length - 1];
+  if (last && last.week === S.week && (last.base || last.text) === text) { last.base = text; last.n = (last.n || 1) + 1; last.text = text + ' ×' + last.n; return; }
+  S.tl.push({ week: S.week, text }); if (S.tl.length > 60) S.tl.splice(1, 1);
+}
+// 눈에 보이는 회사 상태(본사 한눈 보기·결과 칩·성적표가 같은 값을 쓴다)
+function look(S) {
+  const L = S.lines || [];
+  return {
+    lines: L.length, building: L.filter((l) => !l.on).length, old: L.filter((l) => l.on && S.week - l.w >= K.oldWeeks).length,
+    head: Math.round(K.headBase * S.p.staff * (1 + 0.6 * (Math.max(1, volIdx(S)) - 1))),
+    prod: S.prod.length, cust: Math.round(K.custBase * S.st.reach), exp: flagOn(S, 'export'),
+    lv: Math.max(1, 1 + Math.floor((S.st.tech - 1) * 20 + 1e-9)), debt: S.bal.debt,
+  };
+}
 
 // 시작 설정용: 같은 회사를 12주 돌려 한 분기 숫자를 얻는다(복제본, 잡음 없음)
 function warmQuarter(S0) {
@@ -238,7 +258,12 @@ const ops = {
   },
   spend(S, m, to, key) { m = Math.round(m); if (m <= 0) return; payExp(S, to === 'cogs' ? 'cogs' : 'sga', m, 'opex', key || 'etc'); },
   gain(S, m) { m = Math.round(m); post(S, [['cash', m], ['other', -m]], 'othop'); det(S, 'gain', m); },
-  capex(S, m, slots) { m = Math.round(m); post(S, [['ppe', m], ['cash', -m]], 'capex'); S.cap += Math.round(slots || 0); },
+  capex(S, m, slots) { // 설비 투자. 생산 칸이 붙으면 '라인' 하나가 생기고 공사 기간 뒤에 가동된다
+    m = Math.round(m); post(S, [['ppe', m], ['cash', -m]], 'capex');
+    slots = Math.round(slots || 0); if (slots <= 0) return;
+    const k = slots >= 6000 ? 'overseas' : slots < 3000 ? (slots < 1500 ? 'bad' : 'used') : 'new';
+    S.lines.push({ s: slots, w: S.week, ready: S.week + K.buildWeeks, on: false, k });
+  },
   writeoffAR(S, m) { m = Math.min(Math.round(m), S.bal.ar); if (m <= 0) return 0; post(S, [['sga', m], ['ar', -m]]); det(S, 'baddebt', m); return m; },
   writedownInv(S, m) { // 재고 평가손실. 제품별 재고 금액 비율대로 줄인다
     m = Math.min(Math.round(m), S.bal.inv); if (m <= 0) return 0;
@@ -267,6 +292,7 @@ function advanceWeek(S, o) {
     else nx = r < 0.40 ? 'normal' : 'bust';
     if (nx !== ph) { S.market = { phase: nx, since: w }; S.notes.push('시장 국면이 ' + K.phaseName[ph] + '에서 ' + K.phaseName[nx] + '으로 바뀌었습니다.'); }
   }
+  for (const l of S.lines) if (!l.on && l.ready <= w) { l.on = true; S.cap += l.s; S.notes.push('새 라인이 가동을 시작했습니다(라인 ' + S.lines.filter((x) => x.on).length + '개).'); }
   st.comp += (1 - st.comp) * 0.03;
   st.tech = clamp(st.tech + 0.0004 * P.rndLevel - 0.003 * (st.tech - 1), 0.8, 3);
   st.brand = clamp(st.brand - 0.004 * (st.brand - 1), 0.5, 3);
@@ -497,7 +523,8 @@ function closeQuarter(S, o) {
   };
   const last = S.rpt[S.rpt.length - 1];
   const pq = S.qh[S.qh.length - 2] || { rev: pl.rev, ni: NI, ebit: ebitOf(pl) };
-  rpt.prev = last ? { val: last.val.value, myValue: last.myValue, rev: last.pl.rev, ni: last.pl.ni, ebit: last.pl.ebit, cash: last.bs.cash, stake: last.stake } : { val: prevVal, myValue: Math.round(prevVal * 0.56), rev: pq.rev, ni: pq.ni, ebit: pq.ebit, cash: s.cash, stake: 0.56 };
+  rpt.look = look(S);
+  rpt.prev = last ? { val: last.val.value, myValue: last.myValue, rev: last.pl.rev, ni: last.pl.ni, ebit: last.pl.ebit, cash: last.bs.cash, stake: last.stake, look: last.look } : { val: prevVal, myValue: Math.round(prevVal * 0.56), rev: pq.rev, ni: pq.ni, ebit: pq.ebit, cash: s.cash, stake: 0.56 };
   rpt.listing = listing(S, val);
   rpt.grade = grade(rpt);
   S.rpt.push(rpt); if (S.rpt.length > 12) S.rpt.shift();
@@ -537,6 +564,7 @@ function grade(r) {
 }
 
 function monthLabel(w) { const m = Math.floor((w % 48) / 4); return (Math.floor(w / 48) + 1) + '년차 ' + (m + 1) + '월'; }
+function weekLabel(w) { const wi = w % 48; return (Math.floor(w / 48) + 1) + '년차 ' + (Math.floor(wi / 4) + 1) + '월 ' + ((w % 4) + 1) + '주'; }
 function quarterLabel(w) { const q = Math.floor((w % 48) / 12); return (Math.floor(w / 48) + 1) + '년차 ' + (q + 1) + '분기'; }
 
 // 경영 지표 요약(화면·조건용)
@@ -545,6 +573,6 @@ function snapshot(S) {
   return { cash: S.bal.cash, stake: stake(S), value: v.value, runway: runway(S), val: v };
 }
 
-C.engine = { bsErrors, K, rnd, norm, clone, clamp, sum, eok, num, newGame, advanceWeek, post, ops, audit, valuation, runway, stake, creditRoom, flagOn, modGet, demandOf, priceDemandPct, priceNow, adSpend, rate, weeklyFixed, snapshot, listing, monthLabel, quarterLabel, ni, pretax, ebitOf, PRODUCTS, checkOver, rescue, migrate, mark, mcap, fairPx };
+C.engine = { bsErrors, K, rnd, norm, clone, clamp, sum, eok, num, newGame, advanceWeek, post, ops, audit, valuation, runway, stake, creditRoom, flagOn, modGet, demandOf, priceDemandPct, priceNow, adSpend, rate, weeklyFixed, snapshot, listing, monthLabel, quarterLabel, ni, pretax, ebitOf, PRODUCTS, checkOver, rescue, migrate, mark, mcap, fairPx, look, weekLabel };
 if (typeof module !== 'undefined') module.exports = C.engine;
 })(typeof window !== 'undefined' ? window : globalThis);

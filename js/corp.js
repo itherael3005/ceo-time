@@ -32,7 +32,7 @@ function band(S) {
 function startIpo(S) {
   S.sh.total *= SPLIT; S.sh.mine *= SPLIT;
   S.ipo = { step: 0, wait: S.week, start: S.week };
-  E.mark(S, '상장 추진 시작 (회사 가치 ' + eok(E.valuation(S).value) + ')');
+  S.ipo.v0 = E.valuation(S).value; // 연혁 줄은 주관사를 고를 때 한 줄로 남긴다
 }
 // 장면 글에 쓰는 값(단위: 억, 원)
 function ipoView(S) {
@@ -57,13 +57,13 @@ function ipoAct(S, f, X) {
       const u = Object.assign({ k: f.k }, UW[f.k]);
       if (E.flagOn(S, 'ipoPitch')) u.fee -= 0.005;
       E.ops.spend(S, u.cost * 100, 'sga', 'ipo');
-      I.uw = u; I.step = 1; I.wait = S.week + 2;
-      E.mark(S, '상장 주관사 선정: ' + u.name);
+      I.uw = u; I.step = 1; I.wait = S.week + 4; // 실사·서류 준비
+      E.mark(S, '상장 추진 시작 · 주관사 ' + u.name + ' (회사 가치 ' + eok(I.v0 || E.valuation(S).value) + ')');
       X.anims.push({ a: 'stamp', t: '주관 계약', s: u.name });
       X.shows.push('주관사 ' + u.name + ' · 수수료 ' + num(u.fee * 100) + '%');
       break;
     }
-    case 'pass': I.step = 2; I.wait = S.week + 3; E.mark(S, '거래소 예비심사 통과'); X.anims.push({ a: 'stamp', t: '승인', s: '예비심사' }); break;
+    case 'pass': I.step = 2; I.wait = S.week + 4; // 증권신고서·수요예측 일정 E.mark(S, '거래소 예비심사 통과'); X.anims.push({ a: 'stamp', t: '승인', s: '예비심사' }); break;
     case 'hold':
       I.wait = S.week + 6; S.st.invTrust = clamp(S.st.invTrust - 0.03, 0.5, 1.5);
       E.mark(S, '예비심사 보완 요구(6주 지연)'); X.anims.push({ a: 'stamp', t: '보완', s: '예비심사', bad: true }); X.shows.push('상장 일정 6주 밀림'); break;
@@ -84,7 +84,7 @@ function ipoAct(S, f, X) {
       E.ops.equity(S, newAmt, newAmt / (pre + newAmt) * 100);
       E.ops.spend(S, O * I.uw.fee, 'sga', 'ipo');
       const k = Math.round(oldAmt * 1e6 / px); S.sh.mine -= k; S.me.cash += oldAmt;
-      I.px = px; I.O = O; I.ratio = px / B.fair; I.step = 4; I.wait = S.week + 1;
+      I.px = px; I.O = O; I.ratio = px / B.fair; I.step = 4; I.wait = S.week + 2; // 일반 청약·납입
       E.mark(S, '공모가 ' + won(px) + ' 확정, 공모 ' + eok(O) + (oldAmt ? ' (내 주식 ' + eok(oldAmt) + ' 매출)' : ''));
       X.anims.push({ a: 'stamp', t: '확정', s: '공모가 ' + won(px) });
       X.shows.push('회사로 들어온 돈 ' + eok(newAmt)); if (oldAmt) X.shows.push('내 통장 +' + eok(oldAmt));

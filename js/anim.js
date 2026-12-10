@@ -237,6 +237,7 @@ function play(o, host, done) {
   const L = mk(host, 'proc');
   const cap = mk(L, 'pcap'), bar = mk(L, 'pbar'), barIn = mk(bar, 'pbi');
   const st = sc.setup(L, o);
+  if (o.delta && st.c) st.c.textContent = o.delta; // 끝 칩은 결과 화면과 같은 전→후
   const dur = sc.dur || 2400, t0 = performance.now();
   const me = cur = { layer: L, host, done, raf: 0 };
   L.addEventListener('click', (e) => { e.stopPropagation(); if (cur === me) finish(); });

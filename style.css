@@ -115,3 +115,19 @@ table.t td.lg{width:52%;line-height:1.35}
 .proc .doc b{display:block;font-size:9.5px;color:#14181F;white-space:normal;line-height:1.3;margin-top:8px}
 .proc .seal{width:58px;height:58px;border-radius:50%;border:3px solid #F7B69E;color:#F7B69E;font-weight:900;font-size:15px;display:flex;align-items:center;justify-content:center;background:rgba(29,42,53,.85);box-sizing:border-box}
 .proc .seal.bad{border-color:#9EC5DC;color:#9EC5DC}
+/* 4판: 우리 회사 한눈 보기 */
+.look{background:#1D2A35;border-radius:10px;padding:10px 12px 6px;margin-bottom:10px}
+.look .lh{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:800;color:#9EC5DC;margin-bottom:4px}
+.look .lg{font-size:10px;font-weight:500;color:#A9B6C0;display:flex;align-items:center;gap:3px}.look .lg .ln{width:9px;height:8px;margin:0 1px 0 5px}
+.lrow{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:8px;padding:5px 0;border-top:1px solid #263746;font-size:12px}
+.lrow:first-of-type{border-top:0}
+.lrow.hot{background:linear-gradient(90deg,rgba(159,217,197,.13),transparent);border-radius:6px}
+.lrow .lk{color:#A9B6C0}.lrow .lv{font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.lrow .li{display:flex;flex-wrap:wrap;gap:3px;align-items:center;min-width:0}
+.lrow em{font-style:normal;font-size:15px;line-height:1}
+.ln{display:inline-block;width:14px;height:12px;border-radius:3px;background:#9EC5DC}
+.ln.fresh{background:#9FD9C5}.ln.old{background:#F7B69E}
+.ln.build{background:transparent;border:1.5px dashed #9EC5DC;box-sizing:border-box;animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.35}}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#2B3D4C}.dot.on{background:#9EC5DC}
+.plus,.minus{font-size:10.5px;margin-left:4px;padding:1px 5px;border-radius:8px;background:#263746}.plus{color:#9FD9C5}.minus{color:#F7B69E}

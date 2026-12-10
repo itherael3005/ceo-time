@@ -128,9 +128,9 @@ const events = [
       choices: [
         { t: '항공 긴급 운송을 쓴다', s: '1.5억', c: 'cash >= 3', why: '현금이 모자랍니다', r: '긴급 운송으로 막았습니다.', fx: [sp(1.5, 'cogs')] },
         { t: '기다린다', s: '안전 재고 없으면 3주간 생산 −20%', r: '기다리기로 했습니다.', fx: [{ op: 'if', if: '!prot', then: [mod('prodCap', 0.8, 3)], else: [] }] }] } },
-  { id: 'ev_machine', name: '설비 고장', major: false, bad: true, w: 'f.maint?0.3:2', cool: 20,
+  { id: 'ev_machine', name: '설비 고장', major: false, bad: true, w: 'f.maint?0.3:2*(1+0.06*oldLines)', cool: 20,
     scene: { id: 'ev_machine', who: ['공장장', '👷'], bg: '🔧',
-      lines: ['대표님, 주력 라인이 멈췄습니다.', { if: 'f.maint', t: '정비를 강화해 둔 덕에 가벼운 고장입니다.' }],
+      lines: ['대표님, 주력 라인이 멈췄습니다.', { if: 'oldLines > 0 && !f.maint', t: '오래된 라인 {oldLines}개가 자꾸 말썽입니다.' }, { if: 'f.maint', t: '정비를 강화해 둔 덕에 가벼운 고장입니다.' }],
       choices: [
         { t: '긴급 수리한다', s: '2억 · 1주 생산 −10%', r: '긴급 수리했습니다.', fx: [sp(2, 'cogs'), mod('prodCap', 0.9, 1)] },
         { t: '부품이 올 때까지 기다린다', s: '비용 없음 · 4주간 생산 −20%', bad: true, r: '라인 하나가 4주간 멈춥니다.', fx: [mod('prodCap', 0.8, 4)] }] } },
