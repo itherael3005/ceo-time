@@ -10,7 +10,8 @@ const all = [];
 for (const p of d.places) { for (const s of p.scenes) all.push({ kind: 'place', place: p.id, id: s.id }); all.push({ kind: 'place', place: p.id, id: p.idle.id }); }
 for (const s of d.decisions) all.push({ kind: 'decision', id: s.id, label: s.label });
 for (const e of d.events) all.push({ kind: 'event', id: e.id });
-const counts = { places: d.places.length, placeScenes: d.places.map((p) => p.scenes.length), decisions: d.decisions.length, majorEvents: d.events.filter((e) => e.major).length, minorEvents: d.events.filter((e) => !e.major && !e.special).length };
+for (const id of ['board', 'board_em']) all.push({ kind: 'board', id });
+const counts = { places: d.places.length, placeScenes: d.places.map((p) => p.scenes.length), decisions: d.decisions.length, majorEvents: d.events.filter((e) => e.major).length, minorEvents: d.events.filter((e) => !e.major && !e.special && !e.chain).length, chainEvents: d.events.filter((e) => e.chain).length, totalPlaceScenes: d.places.reduce((a, p) => a + p.scenes.length, 0) };
 console.log(JSON.stringify(counts));
 // 상태 변형: 평소 / 현금 바닥 / 수출·보험·인증 있음 / 지분 낮음 / 호황
 function variants(seed) {
@@ -21,6 +22,8 @@ function variants(seed) {
   out.push(mk((S) => { for (const k of ['export', 'creditIns', 'ins', 'certified', 'fxHedge', 'matContract', 'retain', 'maint', 'arShort', 'recalled', 'activist', 'fixedRate', 'forewarned', 'intel', 'drill', 'creditLine']) S.flags[k] = 1e9; S.st.tech = 1.2; S.st.reach = 1.3; S.p.safetyWk = 2; }));
   out.push(mk((S) => { S.sh.mine = 400000; S.market.phase = 'bust'; S.st.morale = 40; S.st.energy = 10; S.p.prodStance = 1.12; }));
   out.push(mk((S) => { S.market.phase = 'boom'; S.bal.cash = 40000; S.bal.re += 32000; S.bal.debt = 8000; S.bal.re += 2000; }));
+  // 상장사: 주가가 공모가 아래, 행동주의·노조 불만 등
+  out.push(mk((S) => { S.sh.total *= 20; S.sh.mine *= 20; S.pub = { px0: 50000, open: 52000, px: 41000, prev: 42000, hi: 52000, lo: 40000, since: 40, demand: 300, uw: '대형 증권사' }; S.flags.unionAngry = 1e9; S.flags.rival = 1e9; S.p.staff = 1.2; S.lastUtil = 0.6; }));
   return out;
 }
 let renders = 0, applied = 0;
@@ -95,6 +98,69 @@ console.log('== 3. 재현성·저장');
   const str = JSON.stringify(a.S); const L = JSON.parse(str);
   ok(JSON.stringify(L) === str, '저장 왕복 불일치');
   console.log('재현성 OK =', JSON.stringify(a.S.bal) === JSON.stringify(b.S.bal));
+}
+// ---- 4) 상장 절차·엔딩·상장 뒤 구간, 이사회 부결·매각 엔딩
+console.log('== 4. 상장·엔딩');
+const Cp = CEO.corp;
+function bigCo(seed) { // 1조를 넘고 요건 6개를 채운 회사(시험용으로 실적 기록을 바꿔 넣음)
+  const S = E.newGame(seed); D.start(S);
+  S.qh = S.qh.map((q, i) => { const f = Math.pow(1.06, i); return { label: q.label, rev: Math.round(150000 * f), ebit: Math.round(26000 * f), pretax: Math.round(25000 * f), ni: Math.round(19500 * f) }; });
+  E.post(S, [['cash', 60000], ['other', -60000]], 'othop'); // 장부를 지나 현금을 넣는다(검사가 맞게)
+  return S;
+}
+function toHq(S, g) { g = g || 0; while (S.flow.k !== 'hq' && !S.over && g++ < 500) stepPick(S, 0); }
+function stepPick(S, ci) {
+  const k = S.flow.k;
+  if (k === 'scene') { const v = A.render(S, S.flow.step); const o = v.choices.filter((c) => c.enabled); D.choose(S, (o[ci] || o[o.length - 1]).i); }
+  else if (k === 'result' || k === 'report' || k === 'month' || k === 'quarter') D.next(S);
+  else if (k === 'run') D.pop(S); else if (k === 'hq') D.chooseTile(S, 'rest');
+}
+for (const ci of [0, 1, 2]) {
+  try {
+    const S = bigCo(300 + ci);
+    toHq(S);
+    ok(Cp.canStart(S), `상장 ${ci}: 1조·요건 상태인데 상장 추진이 안 열림 (가치 ${E.valuation(S).value})`);
+    const steps = [];
+    for (let g = 0; g < 400 && !S.over; g++) {
+      if (S.flow.k === 'hq') {
+        if (Cp.tileOn(S)) {
+          D.chooseTile(S, 'ipo'); steps.push(S.flow.step.id);
+          const v = A.render(S, S.flow.step);
+          ok(!/\{|\}|undefined|NaN/.test(v.text + v.choices.map((c) => c.t + c.s).join('')), `상장 장면 ${S.flow.step.id} 글 [${v.text} ${v.choices.map((c) => c.t + '|' + c.s).join(' / ')}]`);
+          const o = v.choices.filter((c) => c.enabled); D.choose(S, (o[ci] || o[o.length - 1]).i);
+          ok(!E.bsErrors(S).length, `상장 ${ci} ${steps[steps.length - 1]}: 장부 불일치`);
+        } else D.chooseTile(S, 'rest');
+      } else stepPick(S, 0);
+    }
+    ok(S.over && S.over.kind === 'ipo', `상장 ${ci}: 상장 엔딩이 안 나옴 (${S.over && S.over.kind}) 단계 ${steps.join(',')}`);
+    ok(S.pub && S.pub.px > 0, `상장 ${ci}: 주가 없음`);
+    const end = Cp.ending(S);
+    console.log(`상장 ${ci}: 단계 ${steps.join('>')} · 공모가 ${S.pub.px0} 시초가 ${S.pub.open} · 시총 ${E.eok(E.mcap(S))} · 내 지분 ${(E.stake(S) * 100).toFixed(1)}% · 내 통장 ${E.eok(S.me.cash)} · 등급 ${end.grade}`);
+    // 상장사로 계속: 12분기
+    D.continueListed(S); ok(!S.over, '계속 뒤에도 끝 상태');
+    const px0 = S.pub.px, q0 = S.hist.q.length, v0 = S.counters.board.votes;
+    for (let g = 0; g < 100000 && !S.over && S.hist.q.length < q0 + 12; g++) stepRandom(S);
+    ok(!E.bsErrors(S).length, `상장 ${ci}: 상장 뒤 장부 불일치`);
+    ok(S.over || S.pub.px !== px0, `상장 ${ci}: 상장 뒤 주가가 안 움직임`);
+    ok(S.over || S.counters.board.votes > v0, `상장 ${ci}: 상장 뒤 주주총회 표결이 없음`);
+    console.log(`  상장 뒤 ${S.hist.q.length - q0}분기: 주가 ${px0} → ${S.pub.px}, 주총 표결 ${S.counters.board.votes - v0}회, 끝=${S.over ? S.over.kind : '계속'}`);
+    // 상장사 장면 그리기(주주총회)
+    if (!S.over) { const v = A.render(S, { kind: 'board', id: 'agm' }); ok(!/\{|\}|undefined|NaN/.test(v.text + v.choices.map((c) => c.s).join('')), '주주총회 글 [' + v.text + ']'); }
+    const N2 = D.newCompany(S); ok(N2.history[N2.history.length - 1].listed, '연혁에 상장 기록 없음');
+  } catch (e) { ok(false, `상장 ${ci}: ${e.stack}`); }
+}
+{ // 이사회 부결 → 해임 엔딩 → 새 회사
+  const S = E.newGame(41); D.start(S); toHq(S);
+  S.sh.mine = Math.round(S.sh.total * 0.2); S.qh.slice(-4).forEach((q) => { q.ni = -5000; q.rev = 1000; });
+  S.board.due = 'emergency'; S.flow = { k: 'run', q: [{ t: 'endWeek' }] }; D.pop(S); toHq(S);
+  ok(S.over && S.over.kind === 'fired', '지분 20%·적자 회사가 긴급 이사회를 통과함 (' + JSON.stringify(S.counters.board) + ')');
+  ok(S.tl.some((x) => /해임/.test(x.text)), '연혁에 해임 없음');
+  const N = D.newCompany(S); ok(N.history.length === 1 && N.history[0].kind === 'fired' && N.flow.k !== 'over', '해임 뒤 새 회사 안 됨');
+}
+{ // 매각 엔딩
+  const S = bigCo(55); toHq(S);
+  const X = { shows: [], anims: [], text: null }; Cp.act(S, { op: 'sell', mul: 1.25 }, X);
+  ok(S.over.kind === 'sold' && S.me.cash > 0 && Cp.ending(S).wealth === S.me.cash, '매각 엔딩 계산');
 }
 console.log(fails ? `\n실패 ${fails}건` : '\n모든 시험 통과');
 process.exit(fails ? 1 : 0);

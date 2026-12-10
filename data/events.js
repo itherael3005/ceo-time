@@ -8,6 +8,8 @@ const add = (k, v, min, max) => ({ op: 'add', k, v, min, max });
 const sp = (amt, to) => ({ op: 'spend', amt, to });
 const flag = (k, weeks) => ({ op: 'flag', k, weeks });
 const mod = (k, mul, weeks, prod) => ({ op: 'mod', k, mul, weeks, prod });
+const later = (id, weeks) => ({ op: 'later', id, weeks });
+const set = (k, v) => ({ op: 'set', k, v });
 
 const events = [
   { id: 'ev_comp', name: '경쟁사 신제품', major: true, bad: true, h: '0.15/st.brand', cool: 24,
@@ -84,7 +86,7 @@ const events = [
       vars: { room: 'Math.round((1-util)*100)', add: 'Math.round(rev1*0.075*6*10)/10' },
       lines: ['대표님, 대형 유통사가 6주 동안 평소보다 30% 더 사겠다고 합니다. 매출로 약 {n(add)}억입니다.', '공장 여유는 {n(room)}%입니다. 여유가 모자라면 놓치는 물량이 생깁니다.'],
       choices: [
-        { t: '전량 수락한다 (외상 90일 조건)', s: '6주간 판매 +30% · 받을 돈이 늘어남', r: '전량 수락했습니다. 공장이 바빠집니다.', fx: [mod('demand', 1.30, 6), mod('arSlow', 1.25, 12)] },
+        { t: '전량 수락한다 (외상 90일 조건)', s: '6주간 판매 +30% · 받을 돈이 늘어남', r: '전량 수락했습니다. 공장이 바빠집니다.', fx: [mod('demand', 1.30, 6), mod('arSlow', 1.25, 12), later('ch_order_pay', 10)] },
         { t: '단가를 높여 일부만 받는다', s: '6주간 판매 +15% · 판로 +2%', r: '일부만 받기로 했습니다.', fx: [mod('demand', 1.15, 6), add('st.reach', 0.02, 0.5, 4)] },
         { t: '거절한다', s: '변화 없음', r: '무리하지 않기로 했습니다.', fx: [] }] } },
 
@@ -116,7 +118,7 @@ const events = [
       choices: [
         { t: '요구를 수용한다', s: '인건비 +5% · 사기 +5', r: '합의했습니다. 분위기가 풀렸습니다.', fx: [add('p.staff', 0.05, 0.8, 3), add('st.morale', 5, 0, 100)] },
         { t: '3% 타협안을 낸다', s: '협상', p: 0.6, pl: '타결 확률', y: { r: '3%로 타결했습니다.', fx: [add('p.staff', 0.03, 0.8, 3), add('st.morale', 1, 0, 100)] }, n: { r: '협상이 결렬돼 이틀간 라인이 멈췄습니다.', bad: true, fx: [mod('prodCap', 0.75, 2), add('p.staff', 0.04, 0.8, 3), add('st.morale', -3, 0, 100)] } },
-        { t: '거부한다', s: '3주간 생산 −40% 위험', bad: true, r: '거부하자 파업이 시작됐습니다.', fx: [mod('prodCap', 0.6, 3), add('st.morale', -8, 0, 100)] }] } },
+        { t: '거부한다', s: '3주간 생산 −40% 위험', bad: true, r: '거부하자 파업이 시작됐습니다.', fx: [mod('prodCap', 0.6, 3), add('st.morale', -8, 0, 100), flag('unionAngry', 24), later('ch_union_back', 8)] }] } },
 
   // ---- 예고 없이 끼는 작은 일
   { id: 'ev_logis', name: '물류 지연', major: false, bad: true, w: 2, cool: 20,
@@ -136,7 +138,7 @@ const events = [
     scene: { id: 'ev_gov', who: ['지원기관 담당자', '🏛️'], bg: '🏛️',
       lines: ['기술개발 지원 사업에 신청하실 수 있습니다. 서류 준비에 0.3억이 들고, 선정되면 지원금 3억입니다.'],
       choices: [
-        { t: '신청한다', s: '0.3억', p: 0.55, pl: '선정 확률', y: { r: '선정됐습니다. 지원금이 들어옵니다.', fx: [sp(0.3, 'sga'), { op: 'gain', amt: 3 }] }, n: { r: '아쉽게 탈락했습니다.', bad: true, fx: [sp(0.3, 'sga')] } },
+        { t: '신청한다', s: '0.3억', p: 0.55, pl: '선정 확률', y: { r: '선정됐습니다. 지원금이 들어옵니다.', fx: [sp(0.3, 'sga'), { op: 'gain', amt: 3 }, later('ch_gov_check', 12)] }, n: { r: '아쉽게 탈락했습니다.', bad: true, fx: [sp(0.3, 'sga')] } },
         { t: '신청하지 않는다', s: '변화 없음', r: '이번에는 넘어갑니다.', fx: [] }] } },
   { id: 'ev_viral', name: '입소문', major: false, bad: false, w: 2, cool: 30,
     scene: { id: 'ev_viral', who: ['마케팅팀', '📈'], bg: '📱',
@@ -154,6 +156,268 @@ const events = [
     scene: { id: 'burnout', who: ['의사', '🩺'], bg: '🏥',
       lines: ['대표님, 과로로 쓰러지셨습니다. 이번 주는 병원에서 쉬셔야 합니다.'],
       choices: [{ t: '알겠습니다', s: '체력 +50 · 사기 −3', r: '일주일을 병원에서 보냈습니다.', fx: [add('st.energy', 50, 0, 100), add('st.morale', -3, 0, 100)] }] } },
+
+  // ---- 2판에 더한 큰 사건(예고됨)
+  { id: 'ev_reg', name: '안전 규제 점검', major: true, bad: true, h: 0.06, cond: 'yr >= 1 && !f.reg', cool: 48,
+    fore: '정부의 소형 가전 일제 점검 예정',
+    prep: [{ id: 'p_reg', t: '설계를 새 기준에 맞춘다', s: '3억 · 점검 통과', r: '설계를 손봤습니다.', fx: [sp(3, 'sga'), flag('reg', 0)] }],
+    scene: { id: 'ev_reg', who: ['점검반장', '🧑‍⚖️'], bg: '📋',
+      lines: ['일제 점검입니다. 대기 전력 기준을 보겠습니다.', { if: 'f.reg', t: '미리 맞춰 두셨군요. 통과입니다.' }, { if: '!f.reg', t: '기준 미달입니다. 판매 중지 아니면 개선 명령입니다.' }],
+      choices: [
+        { t: '{f.reg?"확인서를 받는다":"4주 안에 개선한다"}', s: '{f.reg?"변화 없음":"5억 · 4주간 판매 −10%"}', r: '{f.reg?"점검이 끝났습니다.":"라인을 고치는 동안 출하를 줄였습니다."}', fx: [{ op: 'if', if: '!f.reg', then: [sp(5, 'sga'), mod('demand', 0.9, 4), flag('reg', 0)], else: [] }] },
+        { t: '이의를 제기한다', s: '1억 · 지면 8주간 판매 −15%', c: '!f.reg', why: '이미 통과했습니다', p: 0.3, pl: '받아들여질 확률', y: { r: '측정 오류가 인정됐습니다.', fx: [sp(1, 'sga')] }, n: { r: '이의가 기각되고 판매 중지까지 받았습니다.', bad: true, fx: [sp(1, 'sga'), mod('demand', 0.85, 8)] } }] } },
+
+  { id: 'ev_strike', name: '파업', major: true, bad: true, h: '0.08*(f.unionAngry?2:1)*(st.morale<55?1.5:1)', cond: 'yr >= 1 && (f.unionAngry || st.morale < 60)', cool: 40,
+    fore: '노조의 파업 찬반 투표 예정',
+    prep: [{ id: 'p_talk', t: '노사 협의회를 먼저 연다', s: '0.5억 · 사기 +4', r: '협의회를 열었습니다.', fx: [sp(0.5, 'sga'), add('st.morale', 4, 0, 100), { op: 'unflag', k: 'unionAngry' }] }],
+    scene: { id: 'ev_strike', who: ['노조 위원장', '🪧'], bg: '📣',
+      lines: ['찬성 82%로 파업이 가결됐습니다. 내일부터 라인을 세웁니다.'],
+      choices: [
+        { t: '밤새 협상한다', s: '체력 −20 · 인건비 +3%', p: 0.65, pl: '타결 확률', y: { r: '새벽 4시에 합의했습니다.', fx: [add('st.energy', -20, 0, 100), add('p.staff', 0.03, 0.8, 3), { op: 'unflag', k: 'unionAngry' }] }, n: { r: '결렬. 2주간 라인이 섰습니다.', bad: true, fx: [add('st.energy', -20, 0, 100), mod('prodCap', 0.5, 2), add('st.morale', -6, 0, 100)] } },
+        { t: '요구를 모두 들어준다', s: '인건비 +6% · 사기 +6', r: '파업은 하루 만에 끝났습니다.', fx: [add('p.staff', 0.06, 0.8, 3), add('st.morale', 6, 0, 100), { op: 'unflag', k: 'unionAngry' }] },
+        { t: '버틴다', s: '4주간 생산 −40%', r: '라인이 한 달 가까이 멈췄습니다.', bad: true, fx: [mod('prodCap', 0.6, 4), add('st.morale', -10, 0, 100)] }] } },
+
+  { id: 'ev_fire_rumor', name: '발화 루머', major: true, bad: true, h: 0.05, cond: 'nprod >= 2', cool: 48,
+    fore: '커뮤니티에 우리 제품 발화 글이 올라옴',
+    prep: [{ id: 'p_data', t: '시험 자료를 미리 정리해 둔다', s: '0.5억 · 피해 절반', r: '시험 영상과 자료를 정리했습니다.', fx: [sp(0.5, 'sga'), flag('dataReady', 12)] }],
+    scene: { id: 'ev_fire_rumor', who: ['홍보팀장', '📣'], bg: '🔥',
+      lines: ['"자다가 에어프라이어가 터졌다"는 글이 퍼졌습니다. 사진은 다른 회사 제품입니다.', { if: 'f.dataReady', t: '준비해 둔 시험 영상을 바로 올릴 수 있습니다.' }],
+      choices: [
+        { t: '시험 영상을 공개한다', s: '{f.dataReady?"브랜드 −1%":"1억 · 브랜드 −3%"}', r: '오해였다는 댓글이 늘었습니다.', fx: [{ op: 'if', if: 'f.dataReady', then: [add('st.brand', -0.01, 0.5, 3)], else: [sp(1, 'sga'), add('st.brand', -0.03, 0.5, 3)] }] },
+        { t: '글쓴이에게 법적 대응한다', s: '0.5억 · 브랜드 −5%', r: '오히려 일이 커졌습니다.', bad: true, fx: [sp(0.5, 'sga'), add('st.brand', -0.05, 0.5, 3)] }] } },
+
+  { id: 'ev_giant', name: '대기업 진출', major: true, bad: true, h: 0.06, cond: 'yr >= 1 && !f.rival', cool: 72,
+    fore: '대기업이 소형 가전에 뛰어든다는 소문',
+    prep: [{ id: 'p_brand', t: '브랜드 캠페인을 먼저 튼다', s: '3억 · 브랜드 +3%', r: '캠페인을 먼저 틀었습니다.', fx: [sp(3, 'sga'), add('st.brand', 0.03, 0.5, 3)] }],
+    scene: { id: 'ev_giant', who: ['영업이사', '🧑‍💼'], bg: '🏢',
+      lines: ['대기업이 같은 값의 에어프라이어를 냈습니다. 매장 맨 앞자리를 다 가져갔습니다.'],
+      choices: [
+        { t: '틈새 제품으로 비켜 간다', s: '판로 −3% · 브랜드 +2%', r: '작은 집용 모델에 집중합니다.', fx: [flag('rival', 48), add('st.reach', -0.03, 0.5, 4), add('st.brand', 0.02, 0.5, 3), add('st.comp', -0.03, 0.6, 1)] },
+        { t: '정면으로 맞선다', s: '광고 5억 · 경쟁 압력 커짐', c: 'cash >= 7', why: '현금이 모자랍니다', r: '광고판마다 두 회사 제품이 나란히 걸렸습니다.', fx: [flag('rival', 48), sp(5, 'sga'), add('st.comp', -0.04, 0.6, 1), mod('demand', 1.03, 8)] },
+        { t: '지켜본다', s: '경쟁 압력 크게 커짐', r: '매출이 서서히 빠집니다.', bad: true, fx: [flag('rival', 48), add('st.comp', -0.07, 0.6, 1)] }] } },
+
+  { id: 'ev_hack', name: '정보 유출', major: true, bad: true, h: '0.04*(f.secure?0.3:1)', cond: 'yr >= 1', cool: 60,
+    fore: '보안 업체가 우리 쇼핑몰 취약점을 경고',
+    prep: [{ id: 'p_sec', t: '보안 점검을 받는다', s: '0.8억 · 24주 · 위험 −70%', cond: '!f.secure', r: '취약점을 막았습니다.', fx: [sp(0.8, 'sga'), flag('secure', 24)] }],
+    scene: { id: 'ev_hack', who: ['IT 팀장', '💻'], bg: '🖥️',
+      lines: ['쇼핑몰 회원 정보 3만 건이 새어 나갔습니다.'],
+      choices: [
+        { t: '바로 알리고 보상한다', s: '2억 · 브랜드 −2%', r: '사과문과 보상 쿠폰을 보냈습니다.', bad: true, fx: [sp(2, 'sga'), add('st.brand', -0.02, 0.5, 3)] },
+        { t: '조사 끝나고 알린다', s: '과징금 위험', p: 0.4, pl: '조용히 끝날 확률', y: { r: '큰 탈 없이 넘어갔습니다.', fx: [sp(0.5, 'sga')] }, n: { r: '늑장 신고로 과징금을 맞았습니다.', bad: true, fx: [sp(6, 'sga'), add('st.brand', -0.05, 0.5, 3)] } }] } },
+
+  { id: 'ev_won', name: '원화 약세', major: true, bad: true, h: 0.07, cool: 36,
+    fore: '원화 값이 떨어질 조짐(수입 부품값 상승)',
+    prep: [{ id: 'p_fx2', t: '환율을 고정해 둔다', s: '0.3억 · 12주 · 충격 −70%', cond: '!f.fxHedge', r: '환율을 고정했습니다.', fx: [sp(0.3, 'sga'), flag('fxHedge', 12)] }],
+    scene: { id: 'ev_won', who: ['구매이사', '🧑‍💼'], bg: '💱',
+      vars: { up: '0.07*(f.fxHedge?0.3:1)' },
+      lines: ['원화 값이 떨어져 수입 부품값이 {n(up*100)}% 올랐습니다.', { if: 'f.export', t: '수출 쪽은 조금 남습니다.' }],
+      choices: [
+        { t: '감수한다', s: '12주간 원자재값 +{n(up*100)}%', r: '원가가 올랐습니다.', bad: true, fx: [mod('mat', '1+up', 12), { op: 'if', if: 'f.export', then: [mod('demand', 1.03, 12)], else: [] }] },
+        { t: '국산 부품으로 바꾼다', s: '1억 · 상승분 절반', r: '국산 부품을 쓰기 시작했습니다.', fx: [sp(1, 'cogs'), mod('mat', '1+up/2', 12)] }] } },
+
+  { id: 'ev_fund_war', name: '경영권 공격', major: true, bad: true, h: 0.06, cond: 'listed', cool: 60,
+    fore: '한 펀드가 우리 주식을 조용히 사 모으는 중',
+    prep: [{ id: 'p_white', t: '우호 지분을 확보한다', s: '1억 · 표 대결에 유리', r: '거래처 몇 곳이 주식을 사 주기로 했습니다.', fx: [sp(1, 'sga'), flag('whiteKnight', 24)] }],
+    scene: { id: 'ev_fund_war', who: ['펀드 대표', '🦈'], bg: '⚔️',
+      lines: ['지분 8%를 모았습니다. 이사 두 명을 우리 사람으로 바꾸죠.', { if: 'f.whiteKnight', t: '우호 지분 덕에 표는 우리 쪽이 많습니다.' }],
+      choices: [
+        { t: '표 대결로 간다', s: '2억', p: '0.55+(f.whiteKnight?0.3:0)', pl: '이길 확률', y: { r: '주총에서 이겼습니다.', fx: [sp(2, 'sga'), { op: 'px', mul: 1.02 }] }, n: { r: '이사 두 자리를 내줬습니다.', bad: true, fx: [sp(2, 'sga'), add('st.invTrust', -0.05, 0.5, 1.5), { op: 'px', mul: 0.95 }] } },
+        { t: '이사 한 자리를 준다', s: '투자자 신뢰 −2%', r: '타협했습니다.', fx: [add('st.invTrust', -0.02, 0.5, 1.5)] }] } },
+
+  // ---- 2판에 더한 작은 일(예고 없음)
+  { id: 'ev_outage', name: '정전', major: false, bad: true, w: 1.5, cool: 30,
+    scene: { id: 'ev_outage', who: ['공장장', '👷'], bg: '⚡',
+      lines: ['변전소 고장으로 공장 전기가 나갔습니다.'],
+      choices: [
+        { t: '발전기를 빌린다', s: '0.6억', r: '반나절 만에 다시 돌렸습니다.', fx: [sp(0.6, 'cogs')] },
+        { t: '복구를 기다린다', s: '1주 생산 −20%', r: '하루 반을 쉬었습니다.', bad: true, fx: [mod('prodCap', 0.8, 1)] }] } },
+  { id: 'ev_flood', name: '창고 침수', major: false, bad: true, w: 1, cond: 'inv > 30', cool: 48,
+    scene: { id: 'ev_flood', who: ['물류팀장', '🚛'], bg: '🌧️',
+      lines: ['장마로 창고 한 동이 잠겼습니다.', { if: 'f.ins', t: '보험이 일부를 메워 줍니다.' }],
+      choices: [
+        { t: '젖은 재고를 버린다', s: '재고 {f.ins?1:2.5}억 폐기', r: '물을 퍼내고 정리했습니다.', bad: true, fx: [{ op: 'wd', amt: 'f.ins?1:2.5' }] },
+        { t: '말려서 할인 판매한다', s: '재고 1억 폐기 · 4주간 판매가 −4%', r: '리퍼 상품으로 팔았습니다.', fx: [{ op: 'wd', amt: 1 }, mod('price', 0.96, 4)] }] } },
+  { id: 'ev_badreview', name: '악성 리뷰', major: false, bad: true, w: 2, cool: 24,
+    scene: { id: 'ev_badreview', who: ['온라인 MD', '👩‍💻'], bg: '⭐',
+      lines: ['별점 1개 리뷰가 하루에 200개 붙었습니다. 경쟁사 쪽 작업 같습니다.'],
+      choices: [
+        { t: '플랫폼에 신고한다', s: '0.2억', p: 0.6, y: { r: '조작 리뷰가 지워졌습니다.', fx: [sp(0.2, 'sga')] }, n: { r: '지워지지 않았습니다.', bad: true, fx: [sp(0.2, 'sga'), add('st.brand', -0.02, 0.5, 3)] } },
+        { t: '구매 고객 리뷰 행사를 연다', s: '0.5억 · 브랜드 +1%', r: '진짜 후기가 위로 올라왔습니다.', fx: [sp(0.5, 'sga'), add('st.brand', 0.01, 0.5, 3)] }] } },
+  { id: 'ev_celeb', name: '연예인 노출', major: false, bad: false, w: 1.5, cool: 40,
+    scene: { id: 'ev_celeb', who: ['마케팅팀', '📈'], bg: '📺',
+      lines: ['예능 프로그램에서 배우가 우리 서큘레이터를 쓰는 장면이 나왔습니다.'],
+      choices: [
+        { t: '같은 모델 광고를 얹는다', s: '1억 · 4주간 판매 +10%', r: '방송 다음 날 품절이 났습니다.', fx: [sp(1, 'sga'), mod('demand', 1.1, 4), add('st.brand', 0.02, 0.5, 3)] },
+        { t: '그냥 둔다', s: '4주간 판매 +4%', r: '조용히 팔렸습니다.', fx: [mod('demand', 1.04, 4)] }] } },
+  { id: 'ev_procure', name: '공공 조달', major: false, bad: false, w: 1.5, cond: 'st.brand >= 1', cool: 40,
+    scene: { id: 'ev_procure', who: ['조달청 담당', '🏛️'], bg: '🏫',
+      lines: ['학교 냉난방 보조 가전 입찰에 들어오시겠습니까? 값은 짜지만 물량이 큽니다.'],
+      choices: [
+        { t: '입찰한다', s: '0.3억 · 12주간 판매 +6% · 판매가 −3%', p: 0.5, pl: '낙찰 확률', y: { r: '낙찰됐습니다.', fx: [sp(0.3, 'sga'), mod('demand', 1.06, 12), mod('price', 0.97, 12)] }, n: { r: '떨어졌습니다.', fx: [sp(0.3, 'sga')] } },
+        { t: '안 한다', s: '변화 없음', r: '마진이 안 남습니다.', fx: [] }] } },
+  { id: 'ev_ftc', name: '하도급 점검', major: false, bad: true, w: 1, cond: 'yr >= 1', cool: 60,
+    scene: { id: 'ev_ftc', who: ['공정위 조사관', '🧑‍⚖️'], bg: '📑',
+      lines: ['협력사 대금 지급 기한을 점검하러 왔습니다.'],
+      choices: [
+        { t: '자료를 다 낸다', s: '0.5억', p: 'f.supplierHelp?0.95:0.75', pl: '문제없을 확률', y: { r: '문제가 없었습니다.', fx: [sp(0.5, 'sga')] }, n: { r: '지연 지급 몇 건으로 과징금을 냈습니다.', bad: true, fx: [sp(3, 'sga')] } },
+        { t: '로펌을 붙인다', s: '2억', r: '조용히 끝났습니다.', fx: [sp(2, 'sga')] }] } },
+  { id: 'ev_ratecut', name: '금리 인하', major: false, bad: false, w: 1.5, cond: 'debt > 20 && p.rateAdj > -0.015', cool: 40,
+    scene: { id: 'ev_ratecut', who: ['은행 지점장', '👨‍💼'], bg: '📉',
+      lines: ['기준금리가 내렸습니다. 대출 금리도 0.5%p 내립니다.', { if: 'f.fixedRate', t: '고정금리라 이번엔 혜택이 없습니다.' }],
+      choices: [
+        { t: '좋습니다', s: '{f.fixedRate?"변화 없음":"금리 −0.5%p"}', r: '이자 부담이 조금 줄었습니다.', fx: [{ op: 'rate', d: -0.005 }] }] } },
+  { id: 'ev_tariff', name: '수출 관세', major: false, bad: true, w: 2, cond: 'f.export', cool: 40,
+    scene: { id: 'ev_tariff', who: ['해외 바이어', '🧑‍💼'], bg: '🚢',
+      lines: ['저희 나라가 가전 관세를 올렸습니다. 값을 맞춰 주셔야 합니다.'],
+      choices: [
+        { t: '관세 절반을 부담한다', s: '12주간 판매가 −3%', r: '바이어와 반씩 나눴습니다.', fx: [mod('price', 0.97, 12)] },
+        { t: '물량을 줄인다', s: '판로 −4%', r: '수출 물량을 줄였습니다.', bad: true, fx: [add('st.reach', -0.04, 0.5, 4)] }] } },
+  { id: 'ev_exportprize', name: '수출 유망 기업 선정', major: false, bad: false, w: 1, cond: 'f.export', cool: 60,
+    scene: { id: 'ev_exportprize', who: ['무역협회', '🏅'], bg: '🏅',
+      lines: ['올해 수출 유망 중소기업으로 뽑혔습니다. 전시회 부스를 무료로 드립니다.'],
+      choices: [
+        { t: '전시회에 나간다', s: '체력 −8 · 판로 +4%', r: '해외 바이어 명함이 한 뭉치 생겼습니다.', fx: [add('st.energy', -8, 0, 100), add('st.reach', 0.04, 0.5, 4)] },
+        { t: '현판만 받는다', s: '투자자 신뢰 +1%', r: '로비에 현판을 걸었습니다.', fx: [add('st.invTrust', 0.01, 0.5, 1.5)] }] } },
+  { id: 'ev_shorts', name: '공매도 몰림', major: false, bad: true, w: 2, cond: 'listed', cool: 24,
+    scene: { id: 'ev_shorts', who: ['IR 팀장', '👩‍💼'], bg: '📉',
+      lines: ['공매도 물량이 사흘째 쏟아집니다. 주가가 8% 빠졌습니다.'],
+      choices: [
+        { t: '실적 설명회를 연다', s: '체력 −5 · 주가 일부 회복', r: '빠진 것의 절반은 돌아왔습니다.', fx: [{ op: 'px', mul: 0.96 }, add('st.energy', -5, 0, 100)] },
+        { t: '기다린다', s: '주가 −8%', r: '바닥을 기다립니다.', bad: true, fx: [{ op: 'px', mul: 0.92 }] }] } },
+  { id: 'ev_index', name: '지수 편입', major: false, bad: false, w: 1.5, cond: 'listed', cool: 48,
+    scene: { id: 'ev_index', who: ['IR 팀장', '👩‍💼'], bg: '📈',
+      lines: ['주요 지수에 편입됩니다. 지수를 따라 사는 돈이 들어옵니다.'],
+      choices: [
+        { t: '좋습니다', s: '주가 +6% · 투자자 신뢰 +2%', r: '편입 첫날 거래량이 열 배였습니다.', fx: [{ op: 'px', mul: 1.06 }, add('st.invTrust', 0.02, 0.5, 1.5)] }] } },
+  { id: 'ev_custgrow', name: '거래처 매장 확장', major: false, bad: false, w: 1.5, cond: 'st.custTrust >= 1', cool: 40,
+    scene: { id: 'ev_custgrow', who: ['유통사 구매부장', '🧔'], bg: '🏬',
+      lines: ['저희가 매장을 40곳 더 엽니다. 대표님 제품 자리도 넉넉히 잡았습니다.'],
+      choices: [
+        { t: '물량을 맞추겠다고 한다', s: '판로 +4% · 생산 기조 늘림', r: '새 매장마다 우리 제품이 깔렸습니다.', fx: [add('st.reach', 0.04, 0.5, 4), set('p.prodStance', 1.08)] },
+        { t: '고맙다고만 한다', s: '판로 +2%', r: '일부 매장에 들어갔습니다.', fx: [add('st.reach', 0.02, 0.5, 4)] }] } },
+  { id: 'ev_unionform', name: '노조 결성', major: false, bad: false, w: 1.5, cond: 'yr >= 1 && st.morale < 70 && !f.union', cool: 96,
+    scene: { id: 'ev_unionform', who: ['생산직 대표', '🧑‍🏭'], bg: '🪧',
+      lines: ['생산직 절반이 노조를 만들었습니다. 첫 상견례를 청합니다.'],
+      choices: [
+        { t: '직접 만난다', s: '체력 −5 · 사기 +4', r: '첫 만남은 차분했습니다.', fx: [flag('union', 0), add('st.energy', -5, 0, 100), add('st.morale', 4, 0, 100)] },
+        { t: '인사팀에 맡긴다', s: '노조 불만이 쌓일 수 있음', r: '인사팀장이 나갔습니다.', fx: [flag('union', 0), flag('unionAngry', 16)] }] } },
+  { id: 'ev_health', name: '건강 경고', major: false, bad: true, w: 'energy < 35 ? 3 : 0', cond: 'energy < 35', cool: 20,
+    scene: { id: 'ev_health', who: ['비서실장', '👩‍💻'], bg: '🩺',
+      lines: ['대표님, 얼굴이 많이 안 좋으십니다. 오늘 일정은 줄이시죠.'],
+      choices: [
+        { t: '오후는 쉰다', s: '체력 +12', r: '한숨 자고 나니 나아졌습니다.', fx: [add('st.energy', 12, 0, 100)] },
+        { t: '괜찮다고 한다', s: '변화 없음', r: '커피를 한 잔 더 마셨습니다.', fx: [] }] } },
+  { id: 'ev_typhoon', name: '태풍', major: false, bad: true, w: 1.5, cool: 40,
+    scene: { id: 'ev_typhoon', who: ['물류팀장', '🚛'], bg: '🌀',
+      lines: ['태풍으로 항구가 닫혔습니다. 출하가 일주일 밀립니다.'],
+      choices: [
+        { t: '육로로 돌린다', s: '1억', r: '트럭을 두 배로 불렀습니다.', fx: [sp(1, 'cogs')] },
+        { t: '기다린다', s: '2주간 판매 −8%', r: '창고에 상자가 쌓였습니다.', bad: true, fx: [mod('demand', 0.92, 2)] }] } },
+
+  // ---- 이어지는 사건: 앞선 선택이 몇 주 뒤 돌아온다(later 로만 나옴)
+  { id: 'ch_usedline', name: '중고 라인 부품 단종', chain: true, bad: true, cool: 1,
+    scene: { id: 'ch_usedline', who: ['공장장', '👷'], bg: '🔧', lines: ['그때 들인 중고 라인, 핵심 부품이 단종됐답니다.'],
+      choices: [
+        { t: '부품을 몽땅 사 둔다', s: '2억', r: '창고에 부품 상자를 쌓았습니다.', fx: [sp(2, 'cogs')] },
+        { t: '고장 나면 그때 본다', s: '35% 확률로 6주간 생산 −15%', p: 0.65, pl: '버틸 확률', y: { r: '아직은 잘 돕니다.' }, n: { r: '결국 멈췄습니다.', bad: true, fx: [mod('prodCap', 0.85, 6)] } }] } },
+  { id: 'ch_dev_idea', name: '새 책임자의 첫 제안', chain: true, bad: false, cool: 1,
+    scene: { id: 'ch_dev_idea', who: ['영입한 개발 책임자', '👨‍🔬'], bg: '💡', lines: ['석 달 봤습니다. 모터 하나로 두 제품을 돌리는 설계가 됩니다.'],
+      choices: [
+        { t: '해 본다', s: '3억 · 가공비 −4%', p: 0.7, y: { r: '설계가 통했습니다.', fx: [sp(3, 'sga'), mod('proc', 0.96, 0)] }, n: { r: '시제품이 덜컹거립니다.', bad: true, fx: [sp(3, 'sga')] } },
+        { t: '지금은 출시가 먼저다', s: '사기 −1', r: '책임자가 서운해합니다.', fx: [add('st.morale', -1, 0, 100)] }] } },
+  { id: 'ch_mall_fee', name: '몰 수수료 인상', chain: true, bad: true, cool: 1,
+    scene: { id: 'ch_mall_fee', who: ['온라인몰 MD', '👩‍💻'], bg: '🛒', lines: ['독점이시니 다음 분기부터 수수료를 3%p 올립니다.'],
+      choices: [
+        { t: '받아들인다', s: '12주간 판매가 −3%', r: '수수료가 올랐습니다.', bad: true, fx: [mod('price', 0.97, 12)] },
+        { t: '독점을 풀겠다고 한다', s: '판로 −4% · 쏠림 −5%p', r: '독점을 풀었습니다.', fx: [add('st.reach', -0.04, 0.5, 4), add('p.conc', -0.05, 0.05, 0.6)] }] } },
+  { id: 'ch_review_label', name: '협찬 표기 논란', chain: true, bad: true, cool: 1,
+    scene: { id: 'ch_review_label', who: ['홍보팀장', '📣'], bg: '🎥', lines: ['그 리뷰 채널이 협찬 표시를 안 했다고 시끄럽습니다. 우리 이름이 같이 나옵니다.'],
+      choices: [
+        { t: '협찬이었다고 밝힌다', s: '브랜드 −1%', r: '솔직하게 밝혔습니다.', fx: [add('st.brand', -0.01, 0.5, 3)] },
+        { t: '채널 탓을 한다', s: '브랜드 −3%', r: '둘 다 욕을 먹었습니다.', bad: true, fx: [add('st.brand', -0.03, 0.5, 3)] }] } },
+  { id: 'ch_union_back', name: '노조 재협상 요구', chain: true, bad: true, cool: 1,
+    scene: { id: 'ch_union_back', who: ['노조 대표', '🧑‍🏭'], bg: '📣', lines: ['지난번에 거절하셨죠. 이번엔 근무표와 임금을 같이 보자고 합니다.'],
+      choices: [
+        { t: '이번엔 받아들인다', s: '인건비 +4% · 사기 +6', r: '두 번째 만남에서 합의했습니다.', fx: [add('p.staff', 0.04, 0.8, 3), add('st.morale', 6, 0, 100), { op: 'unflag', k: 'unionAngry' }] },
+        { t: '또 거절한다', s: '파업 위험이 커짐', r: '분위기가 험악해졌습니다.', bad: true, fx: [add('st.morale', -6, 0, 100), flag('unionAngry', 24)] }] } },
+  { id: 'ch_gov_check', name: '지원 사업 중간 점검', chain: true, bad: false, cool: 1,
+    scene: { id: 'ch_gov_check', who: ['지원기관 담당자', '🏛️'], bg: '🏛️', lines: ['지원금 쓰신 내역과 성과를 보러 왔습니다.'],
+      choices: [
+        { t: '시제품까지 보여 준다', s: '체력 −5 · 후속 지원 가능', p: '0.5+0.2*(st.tech-1)', pl: '후속 선정 확률', y: { r: '후속 지원 2억이 붙었습니다.', fx: [add('st.energy', -5, 0, 100), { op: 'gain', amt: 2 }] }, n: { r: '보통 평가를 받았습니다.', fx: [add('st.energy', -5, 0, 100)] } },
+        { t: '서류만 낸다', s: '변화 없음', r: '무난히 넘겼습니다.', fx: [] }] } },
+  { id: 'ch_order_pay', name: '대형 주문 그 뒤', chain: true, bad: false, cool: 1,
+    scene: { id: 'ch_order_pay', who: ['영업이사', '🧑‍💼'], bg: '📦', vars: { ok: 'st.custTrust >= 1' },
+      lines: [{ if: 'ok', t: '그 유통사가 다음 분기에도 같은 물량을 달랍니다.' }, { if: '!ok', t: '그 유통사가 대금을 한 달 더 미루겠답니다.' }],
+      choices: [
+        { t: '{ok?"받는다":"받아들인다"}', s: '{ok?"8주간 판매 +12%":"외상 회수 느려짐 8주"}', r: '{ok?"재주문을 받았습니다.":"대금이 늦게 들어옵니다."}', fx: [{ op: 'if', if: 'ok', then: [mod('demand', 1.12, 8)], else: [mod('arSlow', 1.3, 8)] }] },
+        { t: '{ok?"이번엔 절반만":"당장 달라고 한다"}', s: '{ok?"8주간 판매 +6%":"거래처 신뢰 −3%"}', r: '{ok?"절반만 받았습니다.":"돈은 받았지만 관계가 식었습니다."}', fx: [{ op: 'if', if: 'ok', then: [mod('demand', 1.06, 8)], else: [add('st.custTrust', -0.03, 0.5, 1.5)] }] }] } },
+  { id: 'ch_rival_strike', name: '경쟁사의 반격', chain: true, bad: true, cool: 1,
+    scene: { id: 'ch_rival_strike', who: ['조사팀장', '🕵️'], bg: '⚔️', lines: ['연구원을 빼 온 걸 경쟁사가 잊지 않았습니다. 우리 주력 모델만 골라 값을 내렸습니다.'],
+      choices: [
+        { t: '맞받아 내린다', s: '판매가 −4%', r: '가격표를 바꿨습니다.', fx: [{ op: 'mul', k: 'p.priceIdx', v: 0.96, min: 0.8 }] },
+        { t: '새 기능으로 버틴다', s: '8주간 판매 −5% · 기술력 +2%', r: '연구원이 만든 기능을 앞세웠습니다.', fx: [mod('demand', 0.95, 8), add('st.tech', 0.02, 0.5, 3)] }] } },
+  { id: 'ch_bridge_due', name: '브릿지 자금 만기', chain: true, bad: true, cool: 1,
+    scene: { id: 'ch_bridge_due', who: ['투자사 심사역', '🧑‍💻'], bg: '⏰', lines: ['브릿지 만기입니다. 갚으시든지, 더 비싼 이자로 연장하시든지.'],
+      choices: [
+        { t: '20억을 갚는다', s: '현금 −20억', c: 'cash >= 30', why: '현금이 모자랍니다', r: '깨끗이 갚았습니다.', fx: [{ op: 'repay', amt: 20 }] },
+        { t: '연장한다', s: '가산금리 +0.6%p', r: '이자가 더 붙었습니다.', bad: true, fx: [add('p.spread', 0.006, 0, 0.1)] },
+        { t: '주식으로 바꿔 준다', s: '빚 20억 → 지분 {n(min(15, 2000/(val+20)))}%', r: '빚이 지분이 됐습니다.', fx: [{ op: 'convert', amt: 20, pct: 'min(15, 2000/(val+20))' }] }] } },
+  { id: 'ch_ipo_pitch', name: '증권사들의 방문', chain: true, bad: false, cool: 1,
+    scene: { id: 'ch_ipo_pitch', who: ['증권사 IPO 본부장', '👨‍💼'], bg: '🤝', lines: ['인터뷰 잘 봤습니다. 상장하실 때 저희가 수수료를 깎아 드리겠습니다.'],
+      choices: [
+        { t: '기억해 두겠다', s: '상장 때 주관 수수료 −0.5%p', r: '명함을 따로 챙겼습니다.', fx: [flag('ipoPitch', 0)] },
+        { t: '아직 멀었다고 한다', s: '변화 없음', r: '정중히 돌려보냈습니다.', fx: [] }] } },
+  { id: 'ch_defect_claim', name: '집단 민원', chain: true, bad: true, cool: 1,
+    scene: { id: 'ch_defect_claim', who: ['소비자 단체', '📢'], bg: '📢', lines: ['그때 나간 불량품 구매자 300명이 모였습니다. 교환과 보상을 요구합니다.'],
+      choices: [
+        { t: '전부 새 제품으로 바꿔 준다', s: '재고 1.5억 · 브랜드 +1%', r: '교환 행사를 열었습니다.', fx: [{ op: 'wd', amt: 1.5 }, add('st.brand', 0.01, 0.5, 3)] },
+        { t: '수리만 해 준다', s: '0.5억 · 브랜드 −2%', r: '불만이 남았습니다.', bad: true, fx: [sp(0.5, 'sga'), add('st.brand', -0.02, 0.5, 3)] }] } },
+  { id: 'ch_export_order', name: '해외 첫 대량 주문', chain: true, bad: false, cool: 1,
+    scene: { id: 'ch_export_order', who: ['해외 바이어', '🧑‍💼'], bg: '🚢', lines: ['샘플 반응이 좋습니다. 컨테이너 열 개 분량을 주문하겠습니다.'],
+      choices: [
+        { t: '선적한다', s: '8주간 판매 +10% · 외상 길어짐', r: '첫 컨테이너가 떠났습니다.', fx: [mod('demand', 1.1, 8), mod('arSlow', 1.15, 8)] },
+        { t: '선금 50%를 받으면 하겠다', s: '협상', p: 0.5, y: { r: '선금이 들어왔습니다.', fx: [mod('demand', 1.08, 8)] }, n: { r: '주문이 반으로 줄었습니다.', fx: [mod('demand', 1.04, 8)] } }] } },
+  { id: 'ch_investor_push', name: '투자자의 재촉', chain: true, bad: false, cool: 1,
+    scene: { id: 'ch_investor_push', who: ['투자사 대표', '🧑‍💼'], bg: '⏳', lines: ['투자한 지 반년입니다. 상장 계획표를 이사회에 올려 주시죠.'],
+      choices: [
+        { t: '계획표를 만든다', s: '1억 · 투자자 신뢰 +4%', r: '3년 계획표를 올렸습니다.', fx: [sp(1, 'sga'), add('st.invTrust', 0.04, 0.5, 1.5)] },
+        { t: '실적부터 보자고 한다', s: '투자자 신뢰 −3%', r: '표정이 굳었습니다.', bad: true, fx: [add('st.invTrust', -0.03, 0.5, 1.5)] }] } },
+  { id: 'ch_reg_due', name: '규제 시행', chain: true, bad: true, cool: 1, cond: '!f.reg',
+    scene: { id: 'ch_reg_due', who: ['대관 담당', '🧑‍💼'], bg: '📋', lines: ['새 효율 기준이 오늘부터입니다. 우리 제품 일부가 기준에 못 미칩니다.'],
+      choices: [
+        { t: '급히 설계를 바꾼다', s: '7억 · 4주간 판매 −5%', r: '야근으로 맞췄습니다.', bad: true, fx: [sp(7, 'sga'), mod('demand', 0.95, 4), flag('reg', 0)] },
+        { t: '해당 모델 판매를 멈춘다', s: '12주간 판매 −12%', r: '매장에서 모델 하나가 빠졌습니다.', bad: true, fx: [mod('demand', 0.88, 12), flag('reg', 0)] }] } },
+  { id: 'ch_injury_press', name: '산재 은폐 보도', chain: true, bad: true, cool: 1,
+    scene: { id: 'ch_injury_press', who: ['경제지 기자', '🧑‍💻'], bg: '📰', lines: ['공장에서 다친 분 이야기를 들었습니다. 왜 신고하지 않으셨죠?'],
+      choices: [
+        { t: '사실을 인정하고 사과한다', s: '1억 · 브랜드 −3% · 사기 +2', r: '안전 대책을 함께 발표했습니다.', bad: true, fx: [sp(1, 'sga'), add('st.brand', -0.03, 0.5, 3), add('st.morale', 2, 0, 100)] },
+        { t: '모르는 일이라고 한다', s: '브랜드 −7%', p: 0.3, pl: '묻힐 확률', y: { r: '기사가 작게 나갔습니다.', fx: [add('st.brand', -0.01, 0.5, 3)] }, n: { r: '거짓말까지 드러났습니다.', bad: true, fx: [add('st.brand', -0.07, 0.5, 3), add('st.morale', -6, 0, 100), add('st.invTrust', -0.04, 0.5, 1.5)] } }] } },
+  { id: 'ch_supplier_back', name: '협력사의 보답', chain: true, bad: false, cool: 1,
+    scene: { id: 'ch_supplier_back', who: ['협력사 사장', '🧑‍🔧'], bg: '🤝', lines: ['그때 덕에 살았습니다. 모터 단가를 4% 내려 드리겠습니다.'],
+      choices: [
+        { t: '고맙게 받는다', s: '원자재값 −4% (24주)', r: '악수를 길게 했습니다.', fx: [mod('mat', 0.96, 24), flag('supplierHelp', 48)] },
+        { t: '대신 납기를 당겨 달라고 한다', s: '안전 재고 효과 +1주', r: '납기가 빨라졌습니다.', fx: [add('p.safetyWk', 1, 0, 3), flag('supplierHelp', 48)] }] } },
+  { id: 'ch_cb_convert', name: '전환사채 전환 청구', chain: true, bad: false, cool: 1, cond: 'debt >= 50',
+    scene: { id: 'ch_cb_convert', who: ['메자닌 펀드 매니저', '🧑‍💼'], bg: '🔁', vars: { pct: 'min(20, 5000/(val+50))' },
+      lines: ['1년 됐습니다. 50억을 주식으로 바꾸겠습니다. 지분 {n(pct)}%입니다.'],
+      choices: [
+        { t: '전환해 준다', s: '빚 50억 → 지분 {n(pct)}% · 내 지분 줄어듦', r: '빚이 사라지고 주주가 늘었습니다.', fx: [{ op: 'convert', amt: 50, pct: 'pct' }] },
+        { t: '현금으로 갚는다', s: '현금 −50억 · 웃돈 2억', c: 'cash >= 60', why: '현금이 모자랍니다', r: '웃돈을 얹어 갚았습니다.', fx: [{ op: 'repay', amt: 50 }, sp(2, 'sga')] }] } },
+  { id: 'ch_csr_back', name: '지역 신문 기사', chain: true, bad: false, cool: 1,
+    scene: { id: 'ch_csr_back', who: ['지역 신문 기자', '🗞️'], bg: '🗞️', lines: ['그때 가전 배달 다니신 직원분들 이야기를 쓰고 싶습니다.'],
+      choices: [
+        { t: '직원들을 소개한다', s: '브랜드 +3% · 사기 +3', r: '기사가 포털 메인에 걸렸습니다.', fx: [add('st.brand', 0.03, 0.5, 3), add('st.morale', 3, 0, 100)] },
+        { t: '조용히 넘어간다', s: '사기 +1', r: '사내 게시판에만 올렸습니다.', fx: [add('st.morale', 1, 0, 100)] }] } },
+  { id: 'ch_global_cert', name: '현지 인증 요구', chain: true, bad: true, cool: 1,
+    scene: { id: 'ch_global_cert', who: ['해외 유통사 MD', '🌏'], bg: '📋', lines: ['현지 전기 인증이 아직이네요. 한 달 안에 못 받으면 매대에서 뺍니다.'],
+      choices: [
+        { t: '급행으로 받는다', s: '2.5억', r: '인증서가 제때 나왔습니다.', fx: [sp(2.5, 'sga')] },
+        { t: '일반 절차로 간다', s: '8주간 판매 −4%', r: '두 달 동안 매대에서 빠졌습니다.', bad: true, fx: [mod('demand', 0.96, 8)] }] } },
+  { id: 'ch_leak_press', name: '폭언 사건 보도', chain: true, bad: true, cool: 1,
+    scene: { id: 'ch_leak_press', who: ['방송 기자', '🎙️'], bg: '📰', lines: ['그 팀장 사건, 부서만 옮겼다면서요. 녹취가 있습니다.'],
+      choices: [
+        { t: '징계하고 사과한다', s: '브랜드 −2% · 사기 +2', r: '늦었지만 바로잡았습니다.', fx: [add('st.brand', -0.02, 0.5, 3), add('st.morale', 2, 0, 100)] },
+        { t: '개인 일이라고 한다', s: '브랜드 −5% · 사기 −5', r: '불매 글이 올라왔습니다.', bad: true, fx: [add('st.brand', -0.05, 0.5, 3), add('st.morale', -5, 0, 100)] }] } },
 ];
 
 C.data = C.data || {};

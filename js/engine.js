@@ -15,7 +15,7 @@ const K = {
   mktGrowth: 0.03,
   prem: { ins: 4, creditIns: 2, fxHedge: 1, retain: 6, maint: 3, certified: 1 },
   cushion: 300,
-  oustStake: 0.30,
+  oustStake: 0.30, // 이 밑으로 지분이 떨어지면 긴급 이사회(재신임 표결)가 열린다
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -88,12 +88,13 @@ const PRODUCTS = {
   fryer: { id: 'fryer', name: '미니 에어프라이어', emoji: '🍟', price: 80, ref: 80, mat: 42, proc: 11, slot: 1, base: 10000, eps: 3.0 },
   vac: { id: 'vac', name: '무선 핸디 청소기', emoji: '🧹', price: 150, ref: 150, mat: 85, proc: 20, slot: 2.5, base: 3000, eps: 3.5 },
   fan: { id: 'fan', name: '스마트 서큘레이터', emoji: '🌀', price: 110, ref: 110, mat: 60, proc: 14, slot: 1.8, base: 2200, eps: 3.2 },
+  hum: { id: 'hum', name: '살균 가습기', emoji: '💧', price: 95, ref: 95, mat: 50, proc: 12, slot: 1.5, base: 2600, eps: 3.1 },
 };
 
 function newGame(seed, opt) {
   opt = opt || {};
   const S = {
-    v: 1, seed: seed >>> 0, rng: (seed >>> 0) ^ 0x9E3779B9, week: 0,
+    v: 2, seed: seed >>> 0, rng: (seed >>> 0) ^ 0x9E3779B9, week: 0,
     co: { n: opt.n || 1, name: opt.name || '한결전자', startWeek: 0 },
     bal: { cash: 0, ar: 0, inv: 0, ppe: 0, ap: 0, debt: 0, capital: 0, re: 0 },
     prod: [clone(PRODUCTS.fryer), clone(PRODUCTS.vac)],
@@ -107,6 +108,8 @@ function newGame(seed, opt) {
     log: [], notes: [], mlog: [], flow: { k: 'start' }, over: null, negEq: 0, counters: { ev: {}, scenes: 0 },
     history: opt.history || [],
   };
+  migrate(S);
+  mark(S, '취임. 회사 가치 약 1,000억, 내 지분 56%');
   // 시작 장부: 균형이 정확히 맞도록 한 항목(이익잉여금)으로 맞춘다
   const wrev = sum(S.prod.map((p) => Math.round(p.base * p.price / 1000)));
   const arW = S.p.arDays / 7;
@@ -125,8 +128,28 @@ function newGame(seed, opt) {
   }
   // 시장 국면은 첫 분기마다 굴림
   S.market.phase = 'normal';
+  S.board.v0 = valuation(S).value; // 첫 재신임 평가의 기준
   return S;
 }
+
+// 1판 저장(v1)을 2판 구조로 채운다. 새 판도 이것으로 기본값을 넣는다.
+function migrate(S) {
+  S.me = S.me || { cash: 0 };          // 내 개인 통장(구주 매출·매각 대금). 회사 장부와 따로
+  S.tl = S.tl || [];                   // 회사 연혁(엔딩 화면용)
+  S.pub = S.pub || null;               // 상장 뒤: 주가 등
+  S.ipo = S.ipo || null;               // 상장 절차 진행 상태
+  S.board = S.board || { promise: null, due: null, emergStake: null };
+  S.yb = S.yb || { bad: 0, scandal: 0 }; // 올해 나쁜 결과 수(이사회 평가에 씀)
+  S.later = S.later || [];             // 이어지는 사건 일정 [{id, week}]
+  S.seen = S.seen || [];               // 최근 본 장면(반복 줄이기)
+  S.counters = S.counters || { ev: {}, scenes: 0 };
+  S.counters.board = S.counters.board || { votes: 0, fails: 0 };
+  S.counters.seenIds = S.counters.seenIds || {};
+  S.mile = S.mile || 0;
+  S.v = 2;
+  return S;
+}
+function mark(S, text) { S.tl.push({ week: S.week, text }); if (S.tl.length > 60) S.tl.splice(1, 1); }
 
 // 시작 설정용: 같은 회사를 12주 돌려 한 분기 숫자를 얻는다(복제본, 잡음 없음)
 function warmQuarter(S0) {
@@ -139,7 +162,7 @@ function warmQuarter(S0) {
 
 // ---------- 보조 ----------
 const volIdx = (S) => { let a = 0, b = 0; for (const p of S.prod) { a += (S.ed[p.id] || 0) * p.price; b += (E_BASE[p.id] || p.base) * p.price; } return b ? a / b : 1; };
-const E_BASE = { fryer: 10000, vac: 3000, fan: 2200 };
+const E_BASE = { fryer: 10000, vac: 3000, fan: 2200, hum: 2600 };
 const payrollNow = (S) => K.payroll * S.p.staff * (1 + 0.6 * (Math.max(1, volIdx(S)) - 1)) * modGet(S, 'payroll');
 const flagOn = (S, k) => (S.flags[k] || 0) > S.week;
 function modGet(S, k, prod) {
@@ -199,6 +222,14 @@ const ops = {
   buyback(S, m, pct) { // 회사가 주식을 사서 소각
     m = Math.min(Math.round(m), Math.max(0, S.bal.cash)); const n = Math.round(S.sh.total * pct / 100);
     post(S, [['capital', m], ['cash', -m]], 'equity'); S.sh.total -= n; return m;
+  },
+  convert(S, m, pct) { // 전환사채가 주식으로: 빚이 자본으로 바뀌고(현금 없음) 새 주식이 생김
+    m = Math.min(Math.round(m), S.bal.debt); if (m <= 0) return 0; const f = pct / 100;
+    post(S, [['debt', m], ['capital', -m]]); S.sh.total += Math.round(S.sh.total * f / (1 - f)); return m;
+  },
+  dividend(S, m) { // 배당: 자본에서 현금으로 나감(이 게임은 자본을 한 칸으로 단순화)
+    m = Math.min(Math.round(m), Math.max(0, S.bal.cash)); if (m <= 0) return 0;
+    post(S, [['capital', m], ['cash', -m]], 'equity'); return m;
   },
   spend(S, m, to, key) { m = Math.round(m); if (m <= 0) return; payExp(S, to === 'cogs' ? 'cogs' : 'sga', m, 'opex', key || 'etc'); },
   gain(S, m) { m = Math.round(m); post(S, [['cash', m], ['other', -m]], 'othop'); det(S, 'gain', m); },
@@ -311,6 +342,7 @@ function advanceWeek(S, o) {
   const monthEnd = w % 4 === 3, qEnd = w % 12 === 11;
   if (monthEnd) info.month = closeMonth(S, o);
   if (qEnd) info.quarter = closeQuarter(S, o);
+  if (S.pub) pxWeek(S, qEnd);
   checkOver(S);
   return info;
 }
@@ -328,18 +360,35 @@ function rescue(S) {
     const amt = -b.cash + 3000;
     const pre = 0.5 * v;
     const pct = amt / (pre + amt) * 100;
-    const newStake = stake(S) * (1 - pct / 100);
-    if (newStake < K.oustStake) { S.over = { kind: 'fired', text: '자금을 구하려면 지분을 너무 내줘야 했습니다. 구제 투자자가 지분을 쥐고 대표를 바꿨습니다.' }; out.fired = true; return out; }
     ops.equity(S, amt, pct); out.equity = amt; out.pct = pct; S.p.rescued++;
+    mark(S, '구제 투자 ' + eok(amt) + ' (지분 ' + num(pct) + '% 내줌)');
     S.notes.push('은행도 막혀 구제 투자를 받았습니다: ' + eok(amt) + ', 지분 ' + num(pct) + '%를 내줬습니다(내 지분 ' + num(stake(S) * 100) + '%).');
     return out;
   }
   S.over = { kind: 'bankrupt', text: '현금이 바닥났고 은행도 투자자도 돈을 대주지 않았습니다. 회사는 법정관리로 넘어갔습니다.' };
   out.bankrupt = true; return out;
 }
+// 해임은 한 길뿐이다: 이사회(상장 뒤엔 주주총회) 표결. 지분이 30% 밑으로 떨어지면 긴급 이사회를 잡아 둔다.
 function checkOver(S) {
-  if (S.over) return;
-  if (stake(S) < K.oustStake) S.over = { kind: 'fired', text: '내 지분이 ' + num(stake(S) * 100) + '%까지 줄어, 주주총회에서 대표에서 해임됐습니다.' };
+  if (S.over || S.pub) return;
+  const s = stake(S), b = S.board;
+  if (s < K.oustStake && !b.due && (b.emergStake === null || s < b.emergStake - 0.03)) b.due = 'emergency';
+}
+
+// ---------- 상장 뒤 주가 ----------
+// 주가는 '회사 가치 ÷ 주식 수'(적정가)로 천천히 끌려가고, 매주 흔들리며, 분기 실적이 나오면 한 번 뛴다.
+const fairPx = (S) => valuation(S).value * 1e6 / S.sh.total;
+const mcap = (S) => (S.pub ? Math.round(S.pub.px * S.sh.total / 1e6) : valuation(S).value);
+function pxWeek(S, qEnd) {
+  const P = S.pub; if (!P) return;
+  const drift = { boom: 0.002, normal: 0, bust: -0.003 }[S.market.phase];
+  let x = Math.log(Math.max(1, fairPx(S)) / P.px) * 0.07 + drift + 0.03 * norm(S);
+  if (qEnd && S.qh.length >= 2) {
+    const a = S.qh[S.qh.length - 1].ni, b = S.qh[S.qh.length - 2].ni;
+    x += clamp((a - b) / Math.max(Math.abs(b), 1000) * 0.06, -0.09, 0.09);
+  }
+  P.prev = P.px; P.px = Math.max(100, Math.round(P.px * Math.exp(x)));
+  P.hi = Math.max(P.hi, P.px); P.lo = Math.min(P.lo, P.px);
 }
 
 // ---------- 검사 ----------
@@ -431,7 +480,7 @@ function closeQuarter(S, o) {
     bs0: { cash: s.cash, ar: s.ar, inv: s.inv, ppe: s.ppe, debt: s.debt, ap: s.ap },
     pl: { rev: pl.rev, cogs: pl.cogs, gp: pl.rev - pl.cogs, sga: pl.sga, ebit: ebitOf(pl), intx: pl.intx, other: pl.other, pretax: pretax(pl), tax: pl.tax, ni: NI, d: Object.assign({}, per.d) },
     cf: { cfo, cfi: cf.capex, cff: cf.debt + cf.equity, d: Object.assign({}, cf), dCash: b.cash - s.cash, dep: per.dep, ar: -(b.ar - s.ar), inv: -(b.inv - s.inv), ap: b.ap - s.ap },
-    val, stake: stake(S), myValue: Math.round(val.value * stake(S)), phase: S.market.phase, runway: runway(S),
+    val, stake: stake(S), myValue: Math.round(mcap(S) * stake(S)), mcap: S.pub ? mcap(S) : null, phase: S.market.phase, runway: runway(S),
     sold: Object.assign({}, per.sold), missed: Object.assign({}, per.missed),
   };
   const last = S.rpt[S.rpt.length - 1];
@@ -441,6 +490,8 @@ function closeQuarter(S, o) {
   rpt.grade = grade(rpt);
   S.rpt.push(rpt); if (S.rpt.length > 12) S.rpt.shift();
   S.hist.q.push({ label: rq.label, rev: rq.rev, ni: NI, val: val.value, cash: b.cash, grade: rpt.grade });
+  const MILE = [200000, 300000, 500000, 1000000, 2000000, 5000000];
+  while (S.mile < MILE.length && val.value >= MILE[S.mile]) { mark(S, rq.label + ' 회사 가치 ' + eok(MILE[S.mile]) + ' 돌파'); S.mile++; }
   // 마감: 분기 손익을 이익잉여금으로
   b.re += NI;
   if (equity < 0) S.negEq++; else S.negEq = 0;
@@ -482,6 +533,6 @@ function snapshot(S) {
   return { cash: S.bal.cash, stake: stake(S), value: v.value, runway: runway(S), val: v };
 }
 
-C.engine = { bsErrors, K, rnd, norm, clone, clamp, sum, eok, num, newGame, advanceWeek, post, ops, audit, valuation, runway, stake, creditRoom, flagOn, modGet, demandOf, priceDemandPct, priceNow, adSpend, rate, weeklyFixed, snapshot, listing, monthLabel, quarterLabel, ni, pretax, ebitOf, PRODUCTS, checkOver, rescue };
+C.engine = { bsErrors, K, rnd, norm, clone, clamp, sum, eok, num, newGame, advanceWeek, post, ops, audit, valuation, runway, stake, creditRoom, flagOn, modGet, demandOf, priceDemandPct, priceNow, adSpend, rate, weeklyFixed, snapshot, listing, monthLabel, quarterLabel, ni, pretax, ebitOf, PRODUCTS, checkOver, rescue, migrate, mark, mcap, fairPx };
 if (typeof module !== 'undefined') module.exports = C.engine;
 })(typeof window !== 'undefined' ? window : globalThis);
