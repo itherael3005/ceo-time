@@ -742,7 +742,7 @@ const events = [
           y: { r: '새 모터가 우리 신형 청소기에 딱 맞아 4억을 돌려받았습니다.', fx: [sp(3, 'sga'), { op: 'gain', amt: 4 }, add('st.tech', 0.02, 0.5, 3)] },
           n: { r: '양산 문턱을 못 넘어 시제품만 남았습니다.', bad: true, fx: [sp(3, 'sga'), add('st.tech', 0.01, 0.5, 3)] } },
         { t: '정중히 거절한다', s: '체력 −2', r: '사적인 자금 지원은 어렵다고 말했습니다.', fx: [add('st.energy', -2, 0, 100)] }] } },
-  { id: 'ev_ceo_award', name: '모범 납세자 추천', major: false, bad: false, w: 1.5, cond: 'yr >= 2 && val >= 2000', cool: 64,
+  { id: 'ev_ceo_award', name: '모범 납세자 추천', major: false, bad: false, w: 1.5, cond: 'yr >= 2 && val >= 2000 && ebit1 > 0', cool: 64,
     scene: { id: 'ev_ceo_award', who: ['재무이사', '👩‍💼'], bg: '🏅',
       lines: ['지역 상공회의소에서 모범 납세자·경영인상 후보로 추천하고 싶답니다.'],
       choices: [
@@ -758,7 +758,7 @@ const events = [
           y: { r: '금요일 오후 다섯 시 이후 메신저를 닫았습니다.', fx: [add('st.energy', 8, 0, 100), add('st.morale', 5, 0, 100)] },
           n: { r: '주말 긴급건 확인이 늦어 추가 경비가 들었습니다.', bad: true, fx: [add('st.energy', 8, 0, 100), add('st.morale', 2, 0, 100), sp(0.5, 'sga')] } },
         { t: '성수기만 비상 체제를 유지한다', s: '체력 −5 · 사기 −4 · 4주간 판매 +3%', r: '당장 출하는 맞췄지만 사무실 표정이 어둡습니다.', bad: true, fx: [add('st.energy', -5, 0, 100), add('st.morale', -4, 0, 100), mod('demand', 1.03, 4)] }] } },
-  { id: 'ev_succession_talk', name: '부사장 직제 신설', major: false, bad: false, w: 1.4, cond: 'yr >= 3', cool: 72,
+  { id: 'ev_succession_talk', name: '부사장 직제 신설', major: false, bad: false, w: 1.4, cond: 'yr >= 3 && val >= 2000', cool: 72,
     scene: { id: 'ev_succession_talk', who: ['이사회 의장', '🧑‍⚖️'], bg: '🪑',
       lines: ['회사 덩치가 커졌습니다. 대표님 혼자 다 챙기기엔 결재선이 길어졌습니다.'],
       choices: [
@@ -910,7 +910,7 @@ const events = [
           y: { r: '대상을 받아 포장과 광고에 엠블럼을 붙입니다.', fx: [sp(1, 'sga'), add('st.brand', 0.04, 0.5, 3), add('st.invTrust', 0.02, 0.5, 1.5)] },
           n: { r: '입선으로 만족해야 했습니다.', fx: [sp(1, 'sga'), add('st.brand', 0.01, 0.5, 3)] } },
         { t: '서류만 낸다', s: '브랜드 +1%', r: '비용 없이 이름만 올렸습니다.', fx: [add('st.brand', 0.01, 0.5, 3)] }] } },
-  { id: 'ev_ceo_interview', name: '경제지 커버스토리 요청', major: false, bad: false, w: 1.4, cond: 'yr >= 1', cool: 52,
+  { id: 'ev_ceo_interview', name: '경제지 커버스토리 요청', major: false, bad: false, w: 1.4, cond: 'yr >= 1 && st.brand >= 1.0', cool: 52,
     scene: { id: 'ev_ceo_interview', who: ['경제지 기자', '🧑‍💻'], bg: '🎤',
       lines: ['가전 시장에서 돌풍을 일으킨 대표님 인터뷰를 지면 1면에 싣고 싶습니다.'],
       choices: [
@@ -1033,7 +1033,7 @@ const events = [
         { t: '금형 온도를 맞춰 가며 그냥 쓴다', s: '0.5억 · 불량 시 재고 1.5억 폐기', p: 0.55, pl: '공정 보정 확률',
           y: { r: '온도 조절이 맞아떨어져 손실 없이 넘겼습니다.', fx: [sp(0.5, 'cogs')] },
           n: { r: '외관 불량이 섞여 재고 폐기와 클레임이 났습니다.', bad: true, fx: [{ op: 'wd', amt: 1.5 }, add('st.brand', -0.02, 0.5, 3)] } }] } },
-  { id: 'ev_export_fair', name: '해외 가전 박람회 참가', major: false, bad: false, w: 1.4, cond: 'yr >= 1', cool: 52,
+  { id: 'ev_export_fair', name: '해외 가전 박람회 참가', major: false, bad: false, w: 1.4, cond: 'yr >= 1 && !f.export', cool: 52,
     scene: { id: 'ev_export_fair', who: ['해외사업팀장', '🌏'], bg: '✈️',
       lines: ['해외 바이어들이 모이는 가전 박람회 부스 자리가 났습니다. 어떻게 나갈까요?'],
       choices: [
@@ -1060,7 +1060,7 @@ const events = [
         { t: '기념식 없이 바로 현장으로 복귀한다', s: '체력 −4 · 투자자 신뢰 +2%', r: '상장은 시작일 뿐이라며 공장과 회의실로 돌아갔습니다.', fx: [add('st.energy', -4, 0, 100), add('st.invTrust', 0.02, 0.5, 1.5)] }] } },
 
   // ---- 회사 가치 1조 달성 순간 장면 (3가지 이상 갈래) ----
-  { id: 'ev_milestone_1jo', name: '기업가치 1조 돌파', major: false, bad: false, w: 30, cond: 'val >= 10000 && !f.hit1jo', cool: 9999,
+  { id: 'ev_milestone_1jo', name: '기업가치 1조 돌파', special: true, major: false, bad: false, cond: 'val >= 10000 && !f.hit1jo', cool: 9999,
     scene: { id: 'ev_milestone_1jo', who: ['재무이사', '🏆'], bg: '🏆',
       lines: [
         { if: 'listed && stake >= 40', t: '축하합니다. 시가총액·회사 가치가 {n(val)}억, 1조를 넘었고 지분 {n(stake)}%도 탄탄합니다.' },

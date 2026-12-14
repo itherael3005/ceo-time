@@ -563,6 +563,8 @@ D.pop = function (S) {
         extra.push({ t: 'month' });
       }
       if (info.quarter) { extra.push({ t: 'quarter' }); S.peak = Math.max(S.peak || 0, info.quarter.val.value); }
+      // 회사 가치 1조를 처음 넘은 주(불러온 판 포함): 기념 장면을 한 번만 끼운다. 깃발을 큐에 넣을 때 세워 두 번 뜨지 않는다.
+      if (!S.over && !E.flagOn(S, 'hit1jo') && E.valuation(S).value >= 1000000) { S.flags.hit1jo = 1e9; extra.push({ t: 'scene', kind: 'event', id: 'ev_milestone_1jo', label: '1조 돌파' }); }
       S.flow = { k: 'run', q: extra.concat(q) };
       continue;
     }
