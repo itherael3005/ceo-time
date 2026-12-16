@@ -69,6 +69,15 @@ function buildV(S) {
 // 같은 장면이라도 글을 돌려 쓴다: {alt:[...]} 줄은 (씨앗, 주, 장면)으로 정해진 하나를 고른다(그릴 때마다 같음)
 function hash(a, b, s) { let h = (a ^ Math.imul(b + 1, 2654435761)) >>> 0; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0; return h; }
 
+// 이 장면을 전에 몇 번 골랐나(말 판을 돌리는 순서. 게임 난수를 쓰지 않는다)
+const timesSeen = (S, id) => (S.counters && S.counters.seenIds && S.counters.seenIds[id]) || 0;
+// 원래 글과 data/variants.js 의 말 판을 차례로 돈다. {if,lines} 는 조건이 맞을 때만 낀다.
+function pickLines(S, id, base, V) {
+  const more = ((C.data.variants || {})[id] || []).filter((x) => Array.isArray(x) || ev(x.if, V)).map((x) => (Array.isArray(x) ? x : x.lines));
+  const pool = [base].concat(more), n = timesSeen(S, id);
+  return { lines: pool[n % pool.length], turn: Math.floor(n / pool.length) };
+}
+
 // ---------- 효과 ----------
 const LBL = {
   'p.arDays': ['외상 기간', '일'], 'p.prodStance': ['생산 기조', ''], 'p.priceIdx': ['판매가', ''], 'p.adLevel': ['광고 단계', ''], 'p.rndLevel': ['연구개발 단계', ''],
@@ -273,7 +282,9 @@ function render(S, step) {
     return { i, t: scaleText(tpl(c.t, V), cm), s: sub, enabled, why: enabled ? '' : tpl(c.why || '조건이 맞지 않습니다', V), shown };
   }).filter((c) => c.shown);
   const who = def.who || ['비서실', '👩‍💻'];
-  return { kind: step.kind, id: def.id || step.id, place: step.place, label: step.label || def.label, bg: def.bg || (step.kind === 'place' ? placeOf(step.place).bg : '🏢'), who: { name: tpl(who[0], V), emoji: who[1] }, text: scaleText(renderLines(def.lines, V, hash(S.seed, S.week, def.id || step.id || '')).join(' '), cmap), choices, warn: pen ? '체력이 바닥에 가깝습니다. 확률이 −10%p 깎입니다. 쉬는 것도 방법입니다.' : '' };
+  const sid = def.id || step.id || '';
+  const said = pickLines(S, sid, def.lines, V);
+  return { kind: step.kind, id: def.id || step.id, place: step.place, label: step.label || def.label, bg: def.bg || (step.kind === 'place' ? placeOf(step.place).bg : '🏢'), who: { name: tpl(who[0], V), emoji: who[1] }, text: scaleText(renderLines(said.lines, V, hash(S.seed, 0, sid) + said.turn).join(' '), cmap), choices, warn: pen ? '체력이 바닥에 가깝습니다. 확률이 −10%p 깎입니다. 쉬는 것도 방법입니다.' : '' };
 }
 
 function renderForecast(S, step, V) {
@@ -434,9 +445,9 @@ function buildForecast(S) {
 function forecastStep(S, items) {
   const intel = E.flagOn(S, 'intel');
   const V = buildV(S);
-  const h = hash(S.seed, S.week, 'fc');
-  const open = ['다음 달 점검입니다.', '다음 달에 걸리는 것들입니다.', '한 달 앞을 보면,', '이번 달 위험 목록입니다.', '조사팀이 넘긴 다음 달 전망입니다.'][h % 5];
-  const ask = ['대비하시겠습니까?', '손을 써 둘까요?', '어떻게 할까요?', '하나 막아 둘까요?'][(h >>> 4) % 4];
+  const h = hash(S.seed, 0, 'fc'), n = timesSeen(S, 'forecast'); // 첫마디·끝마디는 순서대로(바로 앞 달과 안 겹침)
+  const open = ['다음 달 점검입니다.', '다음 달에 걸리는 것들입니다.', '한 달 앞을 보면,', '이번 달 위험 목록입니다.', '조사팀이 넘긴 다음 달 전망입니다.', '월초 점검표부터 보시죠.', '다음 달 달력에 표시한 것들입니다.', '실무진이 걱정하는 일들입니다.'][(h + n) % 8];
+  const ask = ['대비하시겠습니까?', '손을 써 둘까요?', '어떻게 할까요?', '하나 막아 둘까요?', '미리 돈을 쓸까요?', '어느 쪽을 챙길까요?'][((h >>> 4) + n) % 6];
   let text = open + ' ' + items.map((it) => `${it.name}(${Math.round(it.p * 100)}%)`).join(', ') + '.' + (intel ? ' 경쟁사 조사 덕에 예측이 좁혀졌습니다.' : '') + ' ' + ask;
   const choices = [];
   const seen = new Set();

@@ -57,7 +57,7 @@ function def(S, step) {
   if (step.id === 'pitch') {
     const P = S.pitch, t = typeOf(P.type), fee = r1(Math.max(100, P.A * 0.03));
     return { id: 'inv_pitch_' + t.id, label: '투자 검토 · ' + t.name, who: t.pitch.who, bg: t.emoji,
-      lines: [t.pitch.alt[P.alt % t.pitch.alt.length] + ' 총 ' + eok(P.A) + ' 규모입니다.'],
+      lines: [t.pitch.alt[((S.counters.seenIds['inv_pitch_' + t.id]) || 0) % t.pitch.alt.length] + ' 총 ' + eok(P.A) + ' 규모입니다.'],
       choices: [
         { t: '실사를 맡긴다', s: '실사비 ' + eok(fee) + ' · ' + t.wReview + '주 뒤 평가 · 평가는 ' + t.by + '에 좌우', r: '실사팀이 꾸려졌습니다.', fx: [{ op: 'inv', act: 'review', fee }] },
         { t: '넘긴다', s: '변화 없음', r: '이번 안건은 넘겼습니다.', fx: [{ op: 'inv', act: 'pass' }] }] };
