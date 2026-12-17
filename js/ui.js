@@ -1,6 +1,6 @@
 // 화면. 계산은 engine.js, 진행은 director.js, 글은 data/*.js. 여기는 그려 주고 눌림만 받는다.
 (function () {
-const C = window.CEO, E = C.engine, D = C.director, A = D.api;
+const C = window.CEO, E = C.engine, D = C.director, A = D.api, P = C.pic;
 const KEY = 'ceo-game-v1';
 let S, lastView = null, lastShown = {};
 const $ = (id) => document.getElementById(id);
@@ -52,9 +52,6 @@ function meters() {
 const S2 = (...a) => { a.cls = 'sum'; return a; };
 const nextBtn = (t) => `<button class="btn" data-act="next">${t || '다음'}</button>`;
 function tableRows(rows) { return rows.map((r) => `<tr class="${r.cls || ''}"><td>${esc(r[0])}</td>${r.slice(1).map((x) => `<td>${x}</td>`).join('')}</tr>`).join(''); }
-function stageHTML(bg, label, who, urgent) {
-  return `<div class="stage"><div class="bg">${bg}</div><div class="place${urgent ? ' urgent' : ''}">${esc(label)}</div><div class="who">${who}</div></div>`;
-}
 function sceneLabel(view) {
   const d = dateInfo(S.week);
   if (view.kind === 'event') return '급한 보고 · 일정에 없던 일';
@@ -83,24 +80,6 @@ function ipoTile() {
 }
 // ---------- '우리 회사' 한눈 보기: 쌓이는 상태(라인·직원·제품·거래처·기술)와 지난주보다 늘어난 것 ----------
 function lineCls(l) { return !l.on ? 'build' : S.week - l.w >= E.K.oldWeeks ? 'old' : S.week - l.w < 12 ? 'fresh' : 'on'; }
-function lookCard() {
-  const L = E.look(S), P = S.lookPrev || L;
-  const d = (k) => (L[k] > P[k] ? `<b class="plus">+${num(L[k] - P[k])}</b>` : L[k] < P[k] ? `<b class="minus">${num(L[k] - P[k])}</b>` : '');
-  const row = (k, icons, val, key) => `<div class="lrow${key && L[key] !== P[key] ? ' hot' : ''}"><span class="lk">${k}</span><span class="li">${icons}</span><span class="lv">${val}${key ? d(key) : ''}</span></div>`;
-  const util = Math.round((S.lastUtil || 0) * 100);
-  const lines = S.lines.map((l) => `<i class="ln ${lineCls(l)}"></i>`).join('');
-  const ppl = '<em>🧑</em>'.repeat(Math.min(10, Math.ceil(L.head / 30)));
-  const shops = '<em>🏬</em>'.repeat(Math.min(8, Math.ceil(L.cust / 8))) + (L.exp ? '<em>🌏</em>' : '');
-  const lv = Array.from({ length: Math.max(5, L.lv) }, (_, i) => `<i class="dot${i < L.lv ? ' on' : ''}"></i>`).join('');
-  let h = `<div class="look"><div class="lh"><span>우리 회사</span><span class="lg"><i class="ln on"></i>가동 <i class="ln build"></i>공사 중 <i class="ln old"></i>낡음</span></div>`;
-  h += row('공장', lines, `라인 ${L.lines} · 가동 ${util}%`, 'lines');
-  h += row('직원', ppl, `${num(L.head)}명`, 'head');
-  h += row('제품', S.prod.map((p) => `<em>${p.emoji}</em>`).join(''), `${L.prod}개`, 'prod');
-  h += row('판로', shops, `거래처 ${L.cust}곳`, 'cust');
-  h += row('기술', lv, `${L.lv}단계`, 'lv');
-  for (const x of C.invest.progress(S)) h += `<div class="lrow inv"><span class="lk">투자</span><span class="li"><em>${x.emoji}</em><b class="ivn">${esc(x.name)}</b></span><span class="lv"><small>${esc(x.stage)}</small></span><span class="ivb"><b style="width:${Math.round(x.pct * 100)}%"></b></span></div>`;
-  return h + '</div>';
-}
 function tileStatus(id) {
   const L = E.look(S);
   switch (id) {
@@ -126,10 +105,23 @@ function idxLine() {
 function hqView() {
   const V = A.buildV(S);
   const notes = S.notes.splice(0, S.notes.length);
-  let h = '<div class="hqh"><span>이번 주 갈 곳을 고르세요</span><span>시장 ' + E.K.phaseName[S.market.phase] + '</span></div>';
+  // 위: 우리 회사 거리 그림(라인·직원·제품·거래처·기술을 그림으로) + 숫자 이름표. 아래: 갈 곳 단추
+  const L = E.look(S), Pv = S.lookPrev || L;
+  const d = (k) => (L[k] > Pv[k] ? `<b class="plus">+${num(L[k] - Pv[k])}</b>` : L[k] < Pv[k] ? `<b class="minus">${num(L[k] - Pv[k])}</b>` : '');
+  const hot = (k) => (L[k] !== Pv[k] ? ' hot' : '');
+  const util = Math.round((S.lastUtil || 0) * 100), low = S.st.energy < 30;
+  let tags = `<div class="hqtop"><div class="ptag hqidx">${idxLine()}</div><div class="hqrow">`;
+  tags += `<div class="ptag t-prod${hot('prod')}"><span class="lk">제품</span> ${S.prod.map((p) => `<em>${p.emoji}</em>`).join('')} <b>${L.prod}개</b>${d('prod')}</div>`;
+  tags += `<div class="ptag t-en energy${low ? ' low' : ''}"><span>대표 체력</span><div class="bar"><b style="width:${S.st.energy}%"></b></div><span>${Math.round(S.st.energy)}</span></div></div>`;
+  C.invest.progress(S).forEach((x) => { tags += `<div class="ptag t-inv"><span class="lk">투자</span> <em>${x.emoji}</em><b class="ivn">${esc(x.name)}</b> <small>${esc(x.stage)}</small><span class="ivb"><b style="width:${Math.round(x.pct * 100)}%"></b></span></div>`; });
+  tags += `</div><div class="ptag t-sign">🏢 우리 회사</div>`;
+  tags += `<div class="ptag t-line${hot('lines')}"><div><span class="lk">공장</span> <b>라인 ${L.lines} · 가동 ${util}%</b>${d('lines')}</div><div class="lg"><i class="ln on"></i>가동 <i class="ln build"></i>공사 중 <i class="ln old"></i>낡음</div></div>`;
+  tags += `<div class="ptag t-lv${hot('lv')}"><span class="lk">기술</span> <b>${L.lv}단계</b>${d('lv')}</div>`;
+  tags += `<div class="ptag t-head${hot('head')}"><span class="lk">직원</span> <b>${num(L.head)}명</b>${d('head')}</div>`;
+  tags += `<div class="ptag t-cust${hot('cust')}"><span class="lk">판로</span> ${'<em>🏬</em>'.repeat(Math.min(8, Math.ceil(L.cust / 8))) + (L.exp ? '<em>🌏</em>' : '')} <b>거래처 ${L.cust}곳</b>${d('cust')}</div>`;
+  let h = P.company({ phase: S.market.phase, lines: S.lines.map(lineCls), util: S.lastUtil || 0, head: L.head, cust: L.cust, lv: L.lv, extra: tags });
   if (notes.length) h += notes.map((n) => `<div class="memo">비서실 메모 · ${esc(n)}</div>`).join('');
-  h += idxLine();
-  h += lookCard();
+  h += '<div class="hqh"><span>이번 주 갈 곳을 고르세요</span><span>시장 ' + E.K.phaseName[S.market.phase] + '</span></div>';
   h += ipoTile();
   h += '<div class="tiles">';
   for (const p of C.data.places) {
@@ -137,8 +129,6 @@ function hqView() {
     h += `<button class="tile${p.id === 'rest' ? ' rest' : ''}" data-act="tile" data-id="${p.id}">${tg ? `<span class="tg">${tg}</span>` : ''}<div class="e">${p.emoji}</div><div class="n">${p.name}</div><small>${esc(tileStatus(p.id) || p.hint)}</small></button>`;
   }
   h += '</div>';
-  const low = S.st.energy < 30;
-  h += `<div class="energy${low ? ' low' : ''}"><span>대표 체력</span><div class="bar"><b style="width:${S.st.energy}%"></b></div><span>${Math.round(S.st.energy)}</span></div>`;
   h += `<p class="note">매달 1주차는 임원 회의 · 나머지 3주는 직접 고릅니다 · 자동 저장</p>`;
   return h;
 }
@@ -146,16 +136,14 @@ function hqView() {
 // ---------- 화면: 장면 ----------
 function sceneView() {
   const view = A.render(S, S.flow.step); lastView = view;
-  let h = stageHTML(view.bg || '🏢', sceneLabel(view), view.who.emoji, view.kind === 'event');
-  h += `<div class="dlg"><div class="nm">${esc(view.who.name)}</div><div class="tx">${esc(view.text)}</div></div>`;
+  let h = P.stage({ room: P.roomOf(view.bg, view.place, view.kind), urgent: view.kind === 'event', label: sceneLabel(view), who: view.who.emoji, name: view.who.name, html: esc(view.text), prop: view.bg || '🏢' });
   if (view.warn) h += `<div class="warnl">${esc(view.warn)}</div>`;
   h += '<div class="ch">' + view.choices.map((c) => `<button class="opt" data-act="choose" data-i="${c.i}"${c.enabled ? '' : ' disabled'}>${esc(c.t)}${c.s || !c.enabled ? `<small>${esc(c.s)}${!c.enabled ? ` <span class="why">· ${esc(c.why)}</span>` : ''}</small>` : ''}</button>`).join('') + '</div>';
   return h;
 }
 function resultView() {
   const r = S.flow.res, st = r.stage || {};
-  let h = stageHTML(st.bg || '🏢', st.label || '', st.emoji || '🙂', st.kind === 'event');
-  if (r.reply) h += `<div class="dlg"><div class="nm">${esc(st.name || '')}</div><div class="tx">${esc(r.reply)}</div></div>`;
+  let h = P.stage({ room: st.room || P.roomOf(st.bg, null, st.kind), urgent: st.kind === 'event', label: st.label || '', who: st.emoji || '🙂', name: r.reply ? st.name || '' : '', html: r.reply ? esc(r.reply) : '', prop: st.bg || '🏢' });
   h += `<div class="res${r.bad ? ' bad' : ''}">`;
   h += `<div class="you">선택 · ${esc(r.choice)}</div>`;
   if (r.p !== null) h += `<div class="rp">성사 확률 ${r.p}% → ${r.rolled ? '성공' : '실패'}</div>`;
@@ -168,8 +156,7 @@ function resultView() {
 // ---------- 화면: 임원 회의 보고 ----------
 function reportView() {
   const r = S.flow.rep, d = dateInfo(S.week);
-  let h = stageHTML('🏢', '1주 · 임원 회의 (매달)', '👩‍💼');
-  h += `<div class="dlg"><div class="nm">재무이사 · ${esc(r.title)}</div><div class="tx">${r.lines.map((l) => `<p>${esc(l)}</p>`).join('')}</div></div>`;
+  let h = P.stage({ room: 'meeting', label: '1주 · 임원 회의 (매달)', who: '👩‍💼', name: '재무이사 · ' + r.title, html: r.lines.map((l) => `<p>${esc(l)}</p>`).join(''), me: false, people: ['🧑‍💼', '👨‍💼'], cls: 'meet' });
   if (r.table.length) h += `<div class="panel"><table class="t"><tr><th>지난달</th><th>실제</th><th></th></tr>${r.table.map((t) => `<tr><td>${esc(t[0])}</td><td>${esc(t[1])}</td><td class="${t[3] ? 'dn' : 'up'}">${esc(t[2])}</td></tr>`).join('')}</table></div>`;
   return h + nextBtn('결정하러 가기');
 }
@@ -177,7 +164,9 @@ function reportView() {
 // ---------- 화면: 월 정리 ----------
 function monthView() {
   const v = S.flow.view, rec = v.rec, dc = (v.cash1 - v.cash0) / 100;
-  let h = `<div class="h3">${esc(v.label)} 정리</div><div class="sub">이번 달에 한 일과 결과</div>`;
+  const mx = Math.max(1, Math.abs(v.cash0), Math.abs(v.cash1)), bar = (x, c) => `<i style="height:${Math.max(4, Math.round(Math.abs(x) / mx * 90))}px;background:${c}"></i>`;
+  let h = P.stage({ room: 'office', label: '월말', who: '👩‍💼', name: v.label + ' 정리', html: '이번 달에 한 일과 결과', prop: '🗓️', cls: 'mon',
+    extra: `<div class="cashb ptag"><div>${bar(v.cash0, '#5E86A3')}<span>월초</span></div><div>${bar(v.cash1, dc < 0 ? '#F7B69E' : '#9FD9C5')}<span>월말</span></div><b class="${dc < 0 ? 'dn' : 'up'}">현금 ${dc >= 0 ? '+' : ''}${num(dc)}억</b></div>` });
   h += '<div class="panel"><table class="t"><tr><th>한 일</th><th>결과</th></tr>';
   if (!v.log.length) h += '<tr><td colspan="2" class="lg">기록된 일이 없습니다</td></tr>';
   h += v.log.map((l) => `<tr><td class="lg">${esc(l.title)}<br><span style="color:#fff">${esc(l.what)}</span></td><td class="${l.bad ? 'dn' : 'up'}">${esc(l.text)}</td></tr>`).join('');
@@ -189,12 +178,15 @@ function monthView() {
 
 // ---------- 화면: 분기 성적표 ----------
 function quarterView() {
-  const r = S.flow.rpt; return reportHTML(r, true);
+  const r = S.flow.rpt, dv = r.val.value - r.prev.val;
+  const vals = S.hist.q.slice(-8).map((q) => q.val);
+  return P.stage({ room: 'meeting', roomArg: vals, label: '분기 마감', who: '👩‍💼', name: r.label + ' 성적표', html: esc(`시장 ${E.K.phaseName[r.phase]} · 지난 분기 대비 회사 가치 ${(dv >= 0 ? '+' : '') + num(dv / 100) + '억'}`), me: false, cls: 'qpic',
+    extra: `<div class="gstamp ${r.grade}">${r.grade}</div>` }) + nextBtn('다음 분기로') + reportHTML(r, true, true);
 }
-function reportHTML(r, withNext) {
+function reportHTML(r, withNext, noHead) {
   const v = r.val, dv = r.val.value - r.prev.val, dm = r.myValue - r.prev.myValue;
   const sgn = (x) => (x >= 0 ? '+' : '') + num(x / 100) + '억';
-  let h = `<div class="grade ${r.grade}">${r.grade}</div><div class="h3">${esc(r.label)} 성적표</div><div class="sub">시장 ${E.K.phaseName[r.phase]} · 지난 분기 대비 회사 가치 ${sgn(dv)}</div><div style="clear:both"></div>`;
+  let h = noHead ? '' : `<div class="grade ${r.grade}">${r.grade}</div><div class="h3">${esc(r.label)} 성적표</div><div class="sub">시장 ${E.K.phaseName[r.phase]} · 지난 분기 대비 회사 가치 ${sgn(dv)}</div><div style="clear:both"></div>`;
   h += `<div class="panel"><h4>회사 가치 — 식을 공개합니다</h4><div class="formula">
 최근 4분기 영업이익 <b>${eok(v.ebit4)}</b> × ${v.evEbit.toFixed(1)}배 = ${eok(v.evP)} <span style="color:#A9B6C0">(이익 기준)</span><br>
 최근 4분기 매출 <b>${eok(v.rev4)}</b> × ${v.psr.toFixed(2)}배 = ${eok(v.evS)} <span style="color:#A9B6C0">(매출 기준)</span><br>
@@ -246,20 +238,23 @@ function reportHTML(r, withNext) {
 
 // ---------- 화면: 시작·끝 ----------
 function startView() {
-  return `<div class="intro"><div class="h3">사장이 되었습니다</div><div class="sub">소형 가전 회사</div>
-<p style="margin:10px 0 4px">회사 이름을 지어 주세요.</p>
-<input id="coname" maxlength="12" value="${esc(S.co.name)}" style="width:100%;box-sizing:border-box;font-size:18px;padding:10px 12px;border-radius:8px;border:1px solid #4A6072;background:#263746;color:#fff">
+  return P.title(S.co.name).replace('<div class="ttl">', '<div class="ttl"><div class="t0">사장이 되었습니다 · 소형 가전 회사</div>') + `<div class="intro gbox">
+<label class="nmrow"><span>회사 이름을 지어 주세요.</span>
+<input id="coname" maxlength="12" value="${esc(S.co.name)}"></label>
 <p>소형 가전을 만들어 파는 비상장 회사의 대표입니다. 회사 가치는 약 1,000억, 내 지분은 56%입니다.</p>
 <p><b>목표</b>: 회사 가치 ${eok(E.listVal(S))}을 넘기고 상장하기. 그다음은 시가총액 1조.</p>
+<details><summary>규칙 더 보기</summary>
 <p>시간은 주 단위로 흐릅니다. 매달 1주차는 임원 회의, 나머지 3주는 갈 곳을 직접 고릅니다. 가끔 급한 보고가 끼어들고, 앞서 고른 일이 몇 주 뒤 돌아오기도 합니다.</p>
 <p>많이 팔수록 재고와 외상에 돈이 묶여, 흑자여도 현금이 마를 수 있습니다. 해마다 첫 달에 이사회가 대표 재신임을 표결합니다. 투자를 받아 지분이 줄면 내 쪽 이사도 줄어듭니다.</p>
-<p style="color:#A9B6C0;font-size:12px">저장은 자동입니다. 되돌리기는 없습니다. 상장·매각·해임·파산 어느 쪽으로 끝나도 연혁에 남고 새 회사로 이어 갑니다.</p></div>${nextBtn('취임하기')}`;
+<p style="color:#A9B6C0;font-size:12px">저장은 자동입니다. 되돌리기는 없습니다. 상장·매각·해임·파산 어느 쪽으로 끝나도 연혁에 남고 새 회사로 이어 갑니다.</p></details></div>${nextBtn('취임하기')}`;
 }
 const ENDK = { bankrupt: ['파산', '📉'], fired: ['해임', '🚪'], sold: ['매각', '🤝'], ipo: ['상장', '🔔'], quit: ['정리', '📦'], end: ['종료', '📦'] };
 function overView() {
   const o = S.over, end = C.corp.ending(S), k = ENDK[o.kind] || ENDK.end;
-  let h = `<div class="grade ${end.grade}">${end.grade}</div><div class="h3">${k[1]} ${esc(S.co.name)} — ${k[0]}</div><div class="sub">${S.hist.q.length}분기 · 최고 회사 가치 ${eok(Math.max(S.peak || 0, end.cap || 0))}</div><div style="clear:both"></div>`;
-  h += `<div class="dlg"><div class="nm">경제 뉴스</div><div class="tx">${esc(o.text)}</div></div>`;
+  const room = { bankrupt: 'night', fired: 'hall', sold: 'city', ipo: 'studio' }[o.kind] || 'office';
+  let h = P.stage({ room, label: `${k[1]} ${S.co.name} — ${k[0]}`, who: '🗞️', name: '경제 뉴스', html: esc(o.text), prop: k[1], cls: 'endpic', extra: `<div class="gstamp ${end.grade}">${end.grade}</div>` });
+  h += `<div class="sub" style="margin-top:10px">${S.hist.q.length}분기 · 최고 회사 가치 ${eok(Math.max(S.peak || 0, end.cap || 0))}</div>`;
+  h += o.kind === 'ipo' ? `<button class="btn" data-act="cont">상장사 사장으로 계속</button><button class="btn ghost" data-act="newco">새 회사 세우기</button>` : `<button class="btn" data-act="newco">새 회사로 다시 시작</button>`;
   h += `<div class="panel"><h4>내 몫 (등급 기준)</h4><table class="t">
 <tr><td>${S.pub ? '시가총액' : '회사 가치'}</td><td>${o.kind === 'bankrupt' ? '0' : eok(end.cap)}</td></tr>
 <tr><td>내 지분 ${num(E.stake(S) * 100)}%의 가치</td><td>${eok(end.hold)}</td></tr>
@@ -267,8 +262,7 @@ function overView() {
 <tr class="sum"><td>합계</td><td>${eok(end.wealth)}</td></tr></table>
 <div style="font-size:11px;color:#A9B6C0;margin-top:5px">등급 S 1조 이상 · A 5,000억 · B 2,000억 · C 700억 · D 100억 (시작할 때 내 몫 약 560억)</div></div>`;
   h += `<div class="panel"><h4>회사 연혁</h4><div class="hist">${S.tl.slice(-10).map((x) => `<div class="row"><span style="color:#9EC5DC">${esc(E.weekLabel(x.week))}</span> · ${esc(x.text)}</div>`).join('')}</div></div>`;
-  if (o.kind === 'ipo') return h + `<button class="btn" data-act="cont">상장사 사장으로 계속</button><button class="btn ghost" data-act="newco">새 회사 세우기</button>`;
-  return h + `<button class="btn" data-act="newco">새 회사로 다시 시작</button>`;
+  return h;
 }
 
 // ---------- 겹쳐 뜨는 화면 ----------
@@ -329,19 +323,18 @@ function render() {
   else if (k === 'over') h = overView();
   else { D.pop(S); return render(); }
   main.innerHTML = h;
+  $('app').className = askResume || k === 'start' ? 'title' : 'scenic';
   window.scrollTo(0, 0);
   if (k === 'quarter' && S.flow.rpt && runShown !== S.flow.rpt.label + S.co.n && !C.anim.off()) { // 성적표 위에 장면 카드를 잠깐 띄워 분기 마감 과정을 보여 준 뒤 접는다
     runShown = S.flow.rpt.label + S.co.n;
-    main.insertAdjacentHTML('afterbegin', stageHTML('🗓️', '분기 마감', '').replace('class="stage"', 'class="stage qstage"'));
-    const q = main.querySelector('.qstage');
-    C.anim.play({ a: 'run', label: S.flow.rpt.label }, q, () => { q.style.height = '0'; q.style.opacity = '0'; q.style.marginBottom = '-10px'; setTimeout(() => q.remove(), 400); });
+    C.anim.play({ a: 'run', label: S.flow.rpt.label }, main.querySelector('.pic'));
   }
 }
 let runShown = '', askResume = false;
 // 첫 화면: 저장이 있으면 이어 하기 / 새 회사로 시작
 function resumeView() {
   const d = dateInfo(S.week), cap = E.mcap(S);
-  return `<div class="intro"><div class="h3">사장의 시간</div><div class="sub">저장된 회사가 있습니다</div></div>
+  return P.title(S.co.name).replace('<div class="t1">사장의 시간</div>', '<div class="t1">사장의 시간</div><div class="t2">저장된 회사가 있습니다</div>') + `<div class="rsp"></div>
 <button class="tile wide resume" data-act="resume"><div class="e">▶️</div><div><div class="n">이어 하기 · ${esc(S.co.name)}</div><small>${d.yr}년차 ${d.q}분기 · ${S.pub ? '시가총액' : '회사 가치'} ${eok(cap)} · 내 지분 ${num(E.stake(S) * 100)}%${S.over ? ' · 끝난 회사' : ''}</small></div></button>
 <button class="tile wide" data-act="restart"><div class="e">🏭</div><div><div class="n">새 회사로 시작</div><small>지금 회사는 연혁에 남습니다${S.history.length ? ' (지금까지 ' + (S.history.length + 1) + '번째 회사)' : ''}</small></div></button>`;
 }
@@ -357,7 +350,7 @@ document.addEventListener('click', (ev) => {
       const view = lastView, i = +t.dataset.i;
       const res = D.choose(S, i);
       if (res) {
-        res.stage = { bg: view.bg, label: sceneLabel(view), emoji: view.who.emoji, name: view.who.name, kind: view.kind }; save(); render();
+        res.stage = { bg: view.bg, label: sceneLabel(view), emoji: view.who.emoji, name: view.who.name, kind: view.kind, room: P.roomOf(view.bg, view.place, view.kind) }; save(); render();
         if (res.anims && res.anims.length && !C.anim.off()) { // 결과 화면의 장면 카드 안에서 과정을 먼저 보여 주고, 그동안 결과 글은 가려 둔다
           const main = $('main'); main.classList.add('playing');
           C.anim.play(Object.assign({ who: view.who.emoji, place: view.bg }, res.anims[0]), document.querySelector('#main .stage'), () => main.classList.remove('playing'));
@@ -380,6 +373,9 @@ document.addEventListener('click', (ev) => {
     else if (act === 'restart') { if (confirm('지금 회사를 연혁에 남기고 새 회사로 시작할까요?')) { S.over = S.over || { kind: 'quit', text: '대표가 회사를 정리했습니다.' }; S = D.newCompany(S); S.flow = { k: 'start' }; askResume = false; save(); $('ov').classList.remove('on'); render(); } }
   } catch (e) { $('main').innerHTML = `<div class="panel"><h4>오류</h4><div style="font-size:12px">${esc(e.message)}</div></div>`; console.error(e); }
 });
+
+// 첫 화면: 회사 이름을 고치면 그림 속 간판도 같이 바뀐다
+document.addEventListener('input', (ev) => { if (ev.target.id === 'coname' && $('signname')) $('signname').textContent = ev.target.value; });
 
 // ---------- 시작 ----------
 function boot() {
